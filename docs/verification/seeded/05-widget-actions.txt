@@ -1,0 +1,8 @@
+12-04 18:11:46.947 12075 12106 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_PLAY_PAUSE for glanceId: AppWidgetId(appWidgetId=7)
+12-04 18:11:58.559 12075 12155 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_NEXT for glanceId: AppWidgetId(appWidgetId=7)
+12-04 18:12:08.055 12075 12109 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_PREVIOUS for glanceId: AppWidgetId(appWidgetId=7)
+12-04 18:12:15.678 12075 12327 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_PLAY_PAUSE for glanceId: AppWidgetId(appWidgetId=7)
+12-04 18:15:21.493 16781 16936 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_PLAY_PAUSE for glanceId: AppWidgetId(appWidgetId=8)
+12-04 18:15:33.411 16781 16852 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_NEXT for glanceId: AppWidgetId(appWidgetId=8)
+12-04 18:15:42.637 16781 16935 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_PREVIOUS for glanceId: AppWidgetId(appWidgetId=8)
+12-04 18:15:51.072 16781 16935 D PlayerControlCallback: onAction received: com.unshoo.pixelmusic.ACTION_WIDGET_PLAY_PAUSE for glanceId: AppWidgetId(appWidgetId=8)

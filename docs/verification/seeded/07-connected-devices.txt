@@ -1,0 +1,3 @@
+List of devices attached
+[serial omitted]            device product:m33xins model:SM_M336BU device:m33x transport_id:9
+

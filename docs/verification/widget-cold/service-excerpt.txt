@@ -1,0 +1,7 @@
+12-04 18:22:34.208 26983 26983 D MusicService_PixelPlayer: onStartCommand widget action: com.unshoo.pixelmusic.ACTION_WIDGET_PLAY_PAUSE
+12-04 18:22:34.209 26983 26983 D MusicService_PixelPlayer: Playback state changed: 4
+12-04 18:22:34.296 26983 26983 D MusicService_PixelPlayer: Playback state changed: 2
+12-04 18:22:34.298 26983 26983 W MusicService_PixelPlayer: onAvailableCommandsChanged. Can Seek Command? false. IsSeekable? false. Duration: -9223372036854775807
+12-04 18:22:34.303 26983 26983 I MusicService_PixelPlayer: Restored playback snapshot: items=43 index=5 playWhenReady=false
+12-04 18:23:08.093 26983 26983 D MusicService_PixelPlayer: onStartCommand widget action: com.unshoo.pixelmusic.ACTION_WIDGET_NEXT
+12-04 18:23:08.182 26983 26983 I MusicService_PixelPlayer: Restored playback snapshot: items=43 index=5 playWhenReady=false
