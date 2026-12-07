@@ -2451,7 +2451,8 @@ class PlayerViewModel @Inject constructor(
                 lyrics = null,
                 isLoadingLyrics = song != null,
                 isPlaying = player.isPlaying,
-                playWhenReady = player.playWhenReady
+                playWhenReady = player.playWhenReady,
+                playbackState = player.playbackState
             )
         }
         syncPlaybackPositionFromPlayer(mediaItem.mediaId, currentPosition)
@@ -2473,7 +2474,8 @@ class PlayerViewModel @Inject constructor(
                 isShuffleEnabled = it.isShuffleEnabled,
                 repeatMode = playerCtrl.repeatMode,
                 isPlaying = playerCtrl.isPlaying,
-                playWhenReady = playerCtrl.playWhenReady
+                playWhenReady = playerCtrl.playWhenReady,
+                playbackState = playerCtrl.playbackState
             )
         }
         preparePlaybackAudioMetadataForMedia(playerCtrl.currentMediaItem?.mediaId)
@@ -2650,6 +2652,7 @@ class PlayerViewModel @Inject constructor(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                playbackStateHolder.updateStablePlayerState { it.copy(playbackState = playbackState) }
                 refreshPlaybackAudioMetadata(playerCtrl)
                 syncDisplayedMediaItemIfChanged(playerCtrl)
 
@@ -3785,7 +3788,7 @@ class PlayerViewModel @Inject constructor(
             return
         }
 
-        if (controller.isPlaying) {
+        if (controller.playWhenReady && controller.playbackState != Player.STATE_ENDED) {
             controller.pause()
         } else {
             if (controller.currentMediaItem == null) {

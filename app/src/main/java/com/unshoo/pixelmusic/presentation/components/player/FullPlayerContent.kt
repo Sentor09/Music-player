@@ -239,7 +239,6 @@ fun FullPlayerContent(
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
     var showSaveBookmarkDialog by rememberSaveable { mutableStateOf(false) }
-    val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
 
@@ -360,6 +359,7 @@ fun FullPlayerContent(
     }
 
     if (showSaveBookmarkDialog) {
+        val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
         val bookmarkProgressMs = remember(showSaveBookmarkDialog) { currentPositionProvider() }
         val lyricBookmarkTitle = resolveLyricBookmarkTitle(
             lyrics = lyricsProvider(),
@@ -493,7 +493,7 @@ fun FullPlayerContent(
 
     fun requestSkip(direction: SkipDirection) {
         val predictedTargetIndex = predictSkipCarouselIndex(direction)
-        if (skipRequests.tryEmit(direction) && predictedTargetIndex != null) {
+        if (skipRequests.tryEmit(direction)) {
             pendingCarouselIndex = predictedTargetIndex
         }
     }
@@ -603,23 +603,29 @@ fun FullPlayerContent(
 
     val themePreference by playerViewModel.playerThemePreference.collectAsStateWithLifecycle()
     if (!isLandscape) {
+        val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+        val buffering = stablePlayerState.isBuffering
         NowPlayingHero(
             song = song,
+            nextArtworkSong = predictSkipCarouselIndex(SkipDirection.NEXT)?.let { currentPlaybackQueue.getOrNull(it) },
+            previousArtworkSong = predictSkipCarouselIndex(SkipDirection.PREVIOUS)?.let { currentPlaybackQueue.getOrNull(it) },
             albumColors = themePreference == com.unshoo.pixelmusic.data.preferences.ThemePreference.ALBUM_ART,
             seed = LocalMaterialTheme.current.primary,
-            playing = isPlayingProvider(),
+            playing = isPlayingProvider() || (buffering && playWhenReadyProvider()),
+            artworkExpanded = stablePlayerState.artworkExpanded,
+            buffering = buffering,
             favorite = isFavoriteProvider(),
             shuffle = isShuffleEnabledProvider(),
             repeatMode = repeatModeProvider(),
             position = currentPositionProvider,
             duration = totalDurationValue,
             onCollapse = onCollapse,
-            onPlay = onPlayPause, onNext = onNext, onPrevious = onPrevious,
+            onPlay = onPlayPause, onNext = onNextWithOptimisticCarousel, onPrevious = onPreviousWithOptimisticCarousel,
             onSeek = onSeek, onFavorite = onFavoriteToggle, onShuffle = onShuffleToggle,
             onRepeat = onRepeatToggle, onArtist = onSongMetadataArtistClick,
             onAlbum = { playerViewModel.triggerAlbumNavigationFromPlayer(song.albumId) },
             sheetOpen = showQueuePreview || showLyricsSheet,
-            onQueue = { showQueuePreview = true }, onLyrics = { showLyricsSheet = true },
+            onQueue = { showQueuePreview = true }, onLyrics = onLyricsClick,
             onBookmark = { showSaveBookmarkDialog = true }, onManageQueue = onShowQueueClicked,
             onEqualizer = onEqualizer,
             audioInfo = if (showPlayerFileInfo && playbackAudioMetadata.mediaId == song.id)

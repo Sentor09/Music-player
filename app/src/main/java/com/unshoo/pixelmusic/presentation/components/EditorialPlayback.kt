@@ -90,7 +90,13 @@ fun EditorialMiniPlayer(art: Any?, title: String, artist: String, isPlaying: Boo
             EditorialAlbumArt(art, title, Modifier.size(48.dp), placeholderSeed = seedColor, shape = RoundedCornerShape(4.dp), placeholderIcon = R.drawable.ic_missing_artwork)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }.padding(vertical = EditorialSpacing.small)) {
-                Text(title, color = contentColor, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AutoScrollingText(
+                    text = title,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelLarge.copy(color = contentColor),
+                    gradientEdgeColor = containerColor,
+                    gradientWidth = 12.dp
+                )
                 Text(artist, style = MaterialTheme.typography.labelSmall, color = contentColor,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

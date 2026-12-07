@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Size
 import com.unshoo.pixelmusic.presentation.components.player.AtmosphereThumbnail
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.ui.theme.EditorialDimensions
 import com.unshoo.pixelmusic.ui.theme.EditorialSpacing
@@ -29,23 +31,26 @@ import com.unshoo.pixelmusic.ui.theme.LocalAlbumColor
 @Composable
 fun EditorialAlbumArt(artUrl: Any?, title: String, modifier: Modifier = Modifier,
     placeholderSeed: Color = LocalAlbumColor.current, shape: Shape = MaterialTheme.shapes.large,
-    crossfade: Boolean = true, placeholderIcon: Int? = null) {
+    crossfade: Boolean = true, placeholderIcon: Int? = null,
+    keepPreviousWhileLoading: Boolean = false, targetSize: Size = Size(512, 512)) {
     Box(modifier.clip(shape).background(Brush.linearGradient(listOf(placeholderSeed.copy(alpha = .6f), MaterialTheme.colorScheme.surfaceContainerHigh)))) {
         OptimizedAlbumArt(uri = artUrl, title = title, modifier = Modifier.fillMaxSize().clearAndSetSemantics { },
             placeholderBackground = placeholderSeed.copy(alpha = .45f), crossfade = crossfade,
-            placeholderIcon = placeholderIcon)
+            placeholderIcon = placeholderIcon, keepPreviousWhileLoading = keepPreviousWhileLoading,
+            targetSize = targetSize)
     }
 }
 
 @Composable
 fun EditorialMediaRow(art: Any?, title: String, subtitle: String, onClick: (() -> Unit)?,
     modifier: Modifier = Modifier, isPlaying: Boolean = false, onLongClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = EditorialSpacing.small, vertical = EditorialSpacing.small),
     trailing: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
         .background(if (isPlaying) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
         .then(if (onClick == null) Modifier else Modifier.combinedClickable(role = Role.Button,
             onClickLabel = title, onClick = onClick, onLongClickLabel = stringResource(R.string.cd_player_more_options),
-            onLongClick = onLongClick).semantics(mergeDescendants = true) { selected = isPlaying }).padding(vertical = EditorialSpacing.small, horizontal = EditorialSpacing.small),
+            onLongClick = onLongClick).semantics(mergeDescendants = true) { selected = isPlaying }).padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically) {
         EditorialAlbumArt(art, title, Modifier.size(EditorialDimensions.touchTarget), shape = MaterialTheme.shapes.small)
         Spacer(Modifier.width(EditorialSpacing.medium))
@@ -91,7 +96,8 @@ fun EditorialDetailArt(art: Any?, title: String, modifier: Modifier = Modifier, 
         EditorialGradientScrim(Modifier.matchParentSize(), colors = listOf(surface.copy(alpha = .3f), surface.copy(alpha = .92f)))
         EditorialAlbumArt(art, title, Modifier.padding(vertical = EditorialSpacing.small)
             .size(if (artist) EditorialDimensions.artistArt else EditorialDimensions.detailArt),
-            shape = if (artist) androidx.compose.foundation.shape.CircleShape else MaterialTheme.shapes.large)
+            shape = if (artist) androidx.compose.foundation.shape.CircleShape else MaterialTheme.shapes.large,
+            targetSize = Size(1024, 1024))
         EditorialGradientScrim(Modifier.matchParentSize(), colors = listOf(Color.Transparent, Color.Transparent, surface.copy(alpha = .96f)))
     }
 }

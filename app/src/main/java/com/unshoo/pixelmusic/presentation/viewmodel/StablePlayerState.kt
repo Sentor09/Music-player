@@ -11,6 +11,7 @@ data class StablePlayerState(
     val currentMediaItemIndex: Int = -1,
     val isPlaying: Boolean = false,
     val playWhenReady: Boolean = false,
+    val playbackState: Int = Player.STATE_IDLE,
     val totalDuration: Long = 0L,
     val isShuffleEnabled: Boolean = false,
     val isShuffleTransitionInProgress: Boolean = false,
@@ -18,4 +19,7 @@ data class StablePlayerState(
     val isLoadingLyrics: Boolean = false,
     val lyrics: Lyrics? = null,
     val isBuffering: Boolean = false
-)
+) {
+    val artworkExpanded: Boolean
+        get() = isPlaying || (playWhenReady && playbackState != Player.STATE_ENDED)
+}

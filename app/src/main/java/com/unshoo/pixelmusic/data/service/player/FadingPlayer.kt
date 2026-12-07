@@ -10,8 +10,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Wraps the session-facing player so play/pause ramp the volume over a short fade instead
- * of cutting the audio hard.
+ * Wraps the session-facing player to fade in playback. Pausing is immediate so the
+ * media session reports the requested state without bouncing the play/pause icon.
  *
  * The fade target is captured from the inner player at fade start: ReplayGain writes its
  * normalized volume directly on the engine's master player (not through this wrapper), so
@@ -65,27 +65,11 @@ class FadingPlayer(
     }
 
     override fun pause() {
+        val interruptedFade = fadeJob?.isActive == true
         fadeJob?.cancel()
-        if (!isPlaying) {
-            super.pause()
-            return
-        }
-
-        val startVolume = innerPlayer.volume
-        logicalVolume = startVolume
-        fadeJob = scope.launch(Dispatchers.Main) {
-            val stepTime = FADE_DURATION_MS / FADE_STEPS
-            for (i in 1..FADE_STEPS) {
-                if (!isActive) break
-                val volume = ((FADE_STEPS - i).toFloat() / FADE_STEPS) * startVolume
-                super.setVolume(volume)
-                delay(stepTime)
-            }
-            super.setVolume(0f)
-            super.pause()
-            // Restore the logical volume so the paused player resumes from the right level.
-            super.setVolume(startVolume)
-        }
+        fadeJob = null
+        super.pause()
+        if (interruptedFade) super.setVolume(logicalVolume)
     }
 
     private companion object {

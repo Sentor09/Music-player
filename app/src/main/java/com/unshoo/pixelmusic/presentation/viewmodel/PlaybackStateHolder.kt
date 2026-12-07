@@ -341,7 +341,7 @@ class PlaybackStateHolder @Inject constructor(
     
     fun playPause() {
         val controller = activeLocalPlayer()
-        if (controller.isPlaying) {
+        if (controller.playWhenReady && controller.playbackState != Player.STATE_ENDED) {
             controller.pause()
         } else {
             if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {

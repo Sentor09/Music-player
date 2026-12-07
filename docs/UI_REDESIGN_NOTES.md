@@ -529,3 +529,91 @@ Removed the three temporary widgets and confirmed the original 4×1 binding rema
 - **Visual follow-ups from the sweep.** Long album titles can sit close to the trailing duration. English rank subtitles use plural wording for a count of one. Both were visible on the Samsung; navigation and playback still worked.
 - **Async completion signals (data layer).** Daily Mix exposes no reliable completion outcome for unchanged or empty results. In a dedicated task, inventory Library scan, server sync and download callbacks before deciding which additional flows need an observable completion contract.
 - **Gate 6 device evidence.** Exact spoken playback wording, exhaustive TalkBack traversal and focus restoration on untested dialogs, authenticated server feedback, and synced lyric playback remain reported.
+
+
+## Equalizer review reclassification — STOP
+
+This audit is source-based. No device verification was performed in this session. The active marker reads the existing `editingPresetName` and `currentPreset` state; it introduced no persistence field or ViewModel state.
+
+### A. UI and accessibility
+
+- Screen clarity, neutral unavailable-effect message, and off-state explanation are UI changes. The message is not proof that an effect is unsupported by the device.
+- Graph-band frequency/level semantics are Gate 6 follow-through, pending TalkBack verification. The saved-preset active marker reads existing state and is pending device verification.
+- These changes are not yet verified; the equalizer's local accent and controls should also be checked against the project's token/component rules.
+
+### B. Post-redesign behavior
+
+- **Custom curve — behavior change, proposed fix.** Before: select Custom in the preset row after choosing or adjusting a non-flat curve; the UI passed a newly constructed ten-zero preset to `selectPreset`, resetting the curve. Expected: Custom starts from the current curve. Current implementation adds `startCustomPreset` to the ViewModel and copies the current curve; returning to Custom after selecting another preset now copies that other preset, rather than restoring the last custom curve. Neither reproduction nor persistence is device-verified. This is a behavior change, not an observed device-proven fix.
+- **Pinned custom presets — proposed fix.** Before: pin a custom preset, then inspect the preset row; its source filtered out all custom presets even though `accessiblePresets` included pinned entries. Expected: the pinned custom preset appears in the row. The filter was changed; device reproduction and verification remain pending.
+- The ViewModel diff also adds direct `setViewMode` and changes editing-name cleanup on rename/delete. These are separate contract/behavior changes requiring review under the stated boundary.
+
+### C. Product decision — owner sign-off required
+
+Save/rename dialogs now reject duplicate names case-insensitively (and reserve Custom) rather than silently replacing an existing name. Alternatives: overwrite, auto-suffix, merge, or confirm overwrite. Rejection was chosen to prevent unintended replacement; it needs product-owner acceptance or amendment. No dedicated unit test for this policy was identified. The underlying repository still replaces an exact-name preset on save, so this rejection is a dialog-level rule, not a storage guarantee. No decision behavior was changed in this audit.
+
+### Verification status
+
+STOP: the existing ViewModel diff adds `setViewMode` and `startCustomPreset` and modifies rename/delete behavior, crossing the explicit no-ViewModel-contract-change boundary. The duplicate-name decision also awaits owner sign-off. Per the request, no device interaction or new build was attempted after identifying this condition. Previous Kotlin compilation passed, but it does not establish device behavior.
+
+| Requested check | Result |
+| --- | --- |
+| Three views and navigation, portrait 100% | NOT RUN — stop boundary |
+| Preset row and selection | NOT RUN — stop boundary |
+| Custom curve persistence and switching | NOT RUN — stop boundary |
+| Off/on state | NOT RUN — stop boundary |
+| Unavailable effects | NOT RUN — stop boundary |
+| Saved-presets active marker and pinned row | NOT RUN — stop boundary |
+| TalkBack graph and preset labels | NOT RUN — stop boundary |
+| Duplicate rejection on device | UNVERIFIABLE — no authorization to create preset data; source-verified only |
+
+**HUMAN CHECK REQUIRED:** Audio effect verification requires a human listener: confirm a boosted band audibly changes the sound and that Off produces a flat response. No audio was tested. No device settings were changed in this session.
+
+
+## Equalizer contract revert and verification — follow-up
+
+**Contract:** Removed the added `setViewMode` and `startCustomPreset` ViewModel methods and restored the prior rename/delete logic. View selection is screen-local `rememberSaveable`, initialized from the existing preference; changing the view does not write that preference. The preset row uses the existing pinned/custom state and the saved-preset marker uses existing state.
+
+**Custom behavior:** Selecting Custom applies the currently displayed bands through the existing `selectPreset`, then uses `setBandLevel` with the unchanged first band to persist the custom bands. Selecting another preset and then Custom therefore starts with the newly selected curve, not the last custom curve. Persistence is debounced, and the two existing operations perform separate preference writes; transient UI state and interruption before completion remain unverified on device. The custom-curve behavior and pinned-row change remain post-redesign behavior, not verified fixes. No repository, audio-effect, Media3, Room, or ViewModel contract was added.
+
+**Device:** Samsung SM-M336BU was not connected. `adb devices -l` reported only OnePlus CPH2707 (3C161400VHW00000). The request specified Samsung; no substitute phone was altered. No screenshots were captured, and device settings remained untouched.
+
+| Samsung check | Result | Screenshot |
+| --- | --- | --- |
+| Open equalizer; three views; portrait 100% | NOT RUN — Samsung absent | none |
+| Presets, pinned custom and active marker | NOT RUN — Samsung absent | none |
+| Custom curve and persistence | NOT RUN — Samsung absent | none |
+| Off state and unavailable effects | NOT RUN — Samsung absent | none |
+| 200% font spot check | NOT RUN — Samsung absent | none |
+| TalkBack frequency/level and preset labels | NOT RUN — Samsung absent | none |
+
+### Duplicate-name enforcement — proposed data-layer change (pending sign-off)
+
+Product decision: reject duplicate names with a clear message. `EqualizerPreferencesRepository.saveCustomPreset`, currently line 219 (removal at 221), removes an existing exact-name entry before adding the new one; `EqualizerViewModel.saveCurrentAsCustomPreset` calls it. Dialog validation does not protect other callers or concurrent writes. Proposed follow-up: atomically check normalized names inside the repository's DataStore edit and return an explicit duplicate result; the caller must surface that result without selecting or pinning an unsaved preset. The repository is the common persistence boundary and can make the check and write atomic. This result contract and caller handling require a separate approved data/ViewModel change. Alternatives are auto-suffix and overwrite-with-confirm. Add repository tests for case-insensitive duplicate rejection, preserving the original bands, distinct names, and concurrent duplicate saves; add a caller/UI test for the displayed error. Repository behavior was not changed in this session.
+
+**HUMAN CHECK REQUIRED — confirm a boosted band audibly changes sound and Off is flat.** No audio verification was performed.
+
+Build: `:app:assembleDebug --offline` **PASS** (1m 42s). The ViewModel diff against the starting contract contains no intended code changes.
+
+
+## Equalizer device verification (OnePlus CPH2707)
+
+Equalizer device verification was **partially performed** on OnePlus CPH2707 (Android 16), serial 3C161400VHW00000. Samsung SM-M336BU was not connected; the observations below are OnePlus-only, and Samsung re-check remains an optional follow-up. Verification is not complete because the 200% graph fails and spoken TalkBack labels were not established. `:app:installDebug --offline` built and installed successfully. Evidence is under `verification/equalizer-oneplus/`.
+
+| Check | Result | Evidence / limitation |
+| --- | --- | --- |
+| Equalizer opens; three modes at 100% | PARTIAL | Opened from Settings → Playback. [Graph](verification/equalizer-oneplus/01-graph.png), [Sliders](verification/equalizer-oneplus/02-sliders.png), [Both](verification/equalizer-oneplus/03-both.png). Both mode extends under the mini-player; scrolling and all lower content were not exhaustively audited. |
+| Default and pinned preset row; selection | PARTIAL | Default row shown in graph screenshot. Existing saved preset `hre` is marked Pinned in [sheet](verification/equalizer-oneplus/04-saved.png); its actual row visibility and preset selection/graph update were not verified to avoid replacing the user's pre-existing unsaved Custom curve. |
+| Saved presets and active marker | PARTIAL | Sheet opens with existing pinned `hre` ([sheet](verification/equalizer-oneplus/04-saved.png)); active-marker behavior was not verified because the current preset was unsaved Custom and selecting the saved preset would replace the current curve. No preset data was created. |
+| Custom persistence, 5-second return | PASS | Existing Custom 62 Hz changed from −5 to +6 dB ([adjusted](verification/equalizer-oneplus/05-adjusted.png)); after Back, 5-second wait and reopen, +6 remained ([return](verification/equalizer-oneplus/06-return-5s.png)). Custom chip selection itself was not exercised. |
+| Custom persistence, 1-second return | PASS | Changed 62 Hz to +8 dB, navigated Back immediately, waited 1 second, reopened: +8 ([return](verification/equalizer-oneplus/07-return-1s.png)). |
+| Custom persistence, force-stop | PASS | After the short-return test, force-stopped and relaunched debug package; +8 remained ([restart](verification/equalizer-oneplus/08-restart.png)). |
+| Off state | PASS with caveat | Copy and independent switches message visible after scrolling to top ([off](verification/equalizer-oneplus/13-off-top.png)); immediately toggling off while scrolled left the new message above the viewport ([initial off](verification/equalizer-oneplus/10-off.png)). Equalizer was turned back on. |
+| Unavailable effects | UNVERIFIED | Previously dismissed effects were not reset; a neutral unavailable message was not observed. Do not infer device support from this. |
+| 200% font | FAIL | Graph dB labels overlap and custom preset text truncates ([large](verification/equalizer-oneplus/11-large.png)); [off at 200%](verification/equalizer-oneplus/14-large-off.png). Preset row is horizontally scrollable. |
+| TalkBack | UNVERIFIED | Enabling TalkBack opened its update welcome screen ([capture](verification/equalizer-oneplus/15-talkback.png)); no graph focus or spoken announcements were verified. TalkBack was restored off. |
+
+Restoration: 62 Hz returned to original −5 dB with other displayed band values unchanged ([restored curve](verification/equalizer-oneplus/09-restored-curve.png)). Original system font scale was **0.9**, restored to 0.9 after testing; accessibility enabled returned to 0, no accessibility services enabled. Theme and navigation mode were not changed. App relaunched to [Home](verification/equalizer-oneplus/16-home.png); playback was paused before force-stop. No saved presets were modified.
+
+AUDIO: HUMAN CHECK REQUIRED — confirm on this OnePlus that boosting a band (e.g., 60Hz) audibly changes the sound and that Off produces a flat response. The agent did not and cannot verify audio perception.
+
+The duplicate-name repository enforcement proposal remains pending; no repository or ViewModel contract change was made during this device pass.

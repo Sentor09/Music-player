@@ -39,6 +39,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -67,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +85,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.drawscope.translate
@@ -133,6 +143,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Surface
 import com.unshoo.pixelmusic.presentation.components.CustomPresetsSheet
@@ -169,6 +182,7 @@ fun EqualizerScreen(
     
     if (showSaveDialog) {
         SavePresetDialog(
+            existingNames = uiState.allAvailablePresets.map { it.name },
             onDismiss = { showSaveDialog = false },
             onSave = { name -> equalizerViewModel.saveCurrentAsCustomPreset(name) }
         )
@@ -187,6 +201,7 @@ fun EqualizerScreen(
     if (showCustomPresetsSheet) {
         CustomPresetsSheet(
             presets = uiState.customPresets,
+            selectedName = uiState.editingPresetName ?: uiState.currentPreset.name.takeIf { uiState.currentPreset.isCustom && it != "custom" },
             pinnedPresetsNames = uiState.pinnedPresetsNames,
             onPresetSelected = { equalizerViewModel.selectPreset(it) },
             onPinToggled = { equalizerViewModel.togglePinPreset(it.name) },
@@ -205,89 +220,24 @@ fun EqualizerScreen(
         onDismiss = { showReorderSheet = false }
     )
     
-    val transitionState = remember { MutableTransitionState(false) }
-    LaunchedEffect(true) { transitionState.targetState = true }
-    
-    val transition = rememberTransition(transitionState, label = "EqualizerAppearTransition")
-    
-    val contentAlpha by transition.animateFloat(
-        label = "ContentAlpha",
-        transitionSpec = { tween(durationMillis = 500) }
-    ) { if (it) 1f else 0f }
-    
-    val contentOffset by transition.animateDp(
-        label = "ContentOffset",
-        transitionSpec = { tween(durationMillis = 400, easing = FastOutSlowInEasing) }
-    ) { if (it) 0.dp else 40.dp }
-    
-    val density = LocalDensity.current
-    val coroutineScope = rememberCoroutineScope()
+    var selectedViewMode by rememberSaveable { mutableStateOf(uiState.viewMode) }
     val lazyListState = rememberLazyListState()
-    
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val minTopBarHeight = 64.dp + statusBarHeight
-    val maxTopBarHeight = 180.dp
-    
-    val minTopBarHeightPx = with(density) { minTopBarHeight.toPx() }
-    val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
-    
-    val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
-    var collapseFraction by remember { mutableFloatStateOf(0f) }
-    
-    LaunchedEffect(topBarHeight.value) {
-        collapseFraction = 1f - ((topBarHeight.value - minTopBarHeightPx) / (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(0f, 1f)
-    }
-    
-    val nestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                val isScrollingDown = delta < 0
-                
-                if (!isScrollingDown && (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0)) {
-                    return Offset.Zero
-                }
-                
-                val previousHeight = topBarHeight.value
-                val newHeight = (previousHeight + delta).coerceIn(minTopBarHeightPx, maxTopBarHeightPx)
-                val consumed = newHeight - previousHeight
-                
-                if (consumed.roundToInt() != 0) {
-                    coroutineScope.launch { topBarHeight.snapTo(newHeight) }
-                }
-                
-                val canConsumeScroll = !(isScrollingDown && newHeight == minTopBarHeightPx)
-                return if (canConsumeScroll) Offset(0f, consumed) else Offset.Zero
-            }
-        }
-    }
-    
-    LaunchedEffect(lazyListState.isScrollInProgress) {
-        if (!lazyListState.isScrollInProgress) {
-            val shouldExpand = topBarHeight.value > (minTopBarHeightPx + maxTopBarHeightPx) / 2
-            val canExpand = lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
-            
-            val targetValue = if (shouldExpand && canExpand) maxTopBarHeightPx else minTopBarHeightPx
-            
-            if (topBarHeight.value != targetValue) {
-                coroutineScope.launch {
-                    topBarHeight.animateTo(targetValue, spring(stiffness = Spring.StiffnessMedium))
-                }
-            }
-        }
-    }
-    
-    Box(
-        modifier = Modifier
-            .nestedScroll(nestedScrollConnection)
-            .fillMaxSize()
-            .graphicsLayer {
-                alpha = contentAlpha
-                translationY = contentOffset.toPx()
-            }
-    ) {
-        val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-        
+    val currentTopBarHeightDp = statusBarHeight + 56.dp
+
+    val screenColors = MaterialTheme.colorScheme
+    val accent = if (screenColors.surface.luminance() < 0.5f) Color(0xFF91D8D3) else Color(0xFF006B67)
+    MaterialTheme(colorScheme = screenColors.copy(
+        primary = accent,
+        onPrimary = if (screenColors.surface.luminance() < 0.5f) Color(0xFF003733) else Color.White,
+        primaryContainer = screenColors.surfaceContainerHighest,
+        onPrimaryContainer = screenColors.onSurface,
+        secondaryContainer = screenColors.surfaceContainerHighest,
+        onSecondaryContainer = screenColors.onSurface,
+        tertiaryContainer = accent.copy(alpha = 0.18f).compositeOver(screenColors.surface),
+        onTertiaryContainer = accent
+    )) {
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         LazyColumn(
             state = lazyListState,
             contentPadding = PaddingValues(
@@ -297,22 +247,50 @@ fun EqualizerScreen(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (!uiState.isEnabled) {
+                item(key = "equalizer_off") {
+                    Text("Equalizer is off · Sound effects have separate switches", modifier = Modifier.padding(start = 20.dp, top = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item(key = "preset_label") {
+                Text("Presets", modifier = Modifier.padding(start = 20.dp, top = 14.dp),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
             item(key = "preset_tabs") {
                 val visiblePresets = remember(uiState.accessiblePresets) {
-                    val defaultPresets = uiState.accessiblePresets.filter { !it.isCustom }
-                    (defaultPresets + EqualizerPreset.custom(List(10) { 0 })).toImmutableList()
+                    (uiState.accessiblePresets.filter { it.name != "custom" } + EqualizerPreset.custom(List(10) { 0 })).toImmutableList()
                 }
                 
                 PresetTabsRow(
                     presets = visiblePresets,
                     selectedPreset = uiState.currentPreset,
                     onPresetSelected = {
-                        equalizerViewModel.selectPreset(it) 
+                        if (it.name == "custom") {
+                            val bands = uiState.bandLevels.toList()
+                            equalizerViewModel.selectPreset(EqualizerPreset.custom(bands))
+                            bands.firstOrNull()?.let { level -> equalizerViewModel.setBandLevel(0, level) }
+                        } else equalizerViewModel.selectPreset(it) 
                     },
                     onEditClick = { showReorderSheet = true }
                 )
             }
             
+            item(key = "view_selector") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(EqualizerViewMode.SLIDERS to "Sliders", EqualizerViewMode.GRAPH to "Graph", EqualizerViewMode.HYBRID to "Both").forEach { (mode, label) ->
+                        val selected = selectedViewMode == mode
+                        Surface(onClick = { selectedViewMode = mode },
+                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(50),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Text(label, modifier = Modifier.padding(vertical = 11.dp), textAlign = TextAlign.Center,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
             item(key = "band_sliders") {
                 BandSlidersSection(
                     bandLevels = uiState.bandLevels,
@@ -322,7 +300,7 @@ fun EqualizerScreen(
                     onBandLevelChanged = { bandId, level ->
                         equalizerViewModel.setBandLevel(bandId, level)
                     },
-                    viewMode = uiState.viewMode,
+                    viewMode = selectedViewMode,
                     onSaveClick = { showSaveDialog = true },
                     onUpdateClick = {
                         uiState.editingPresetName?.let { equalizerViewModel.updateCustomPresetBands(it) }
@@ -333,6 +311,9 @@ fun EqualizerScreen(
             }
             
             item(key = "effect_controls") {
+                Column {
+                    Text("Sound effects", modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 EffectControlsSection(
                     bassBoostEnabled = uiState.bassBoostEnabled,
                     bassBoostStrength = uiState.bassBoostStrength,
@@ -356,6 +337,7 @@ fun EqualizerScreen(
                     onDismissVirtualizer = { equalizerViewModel.setVirtualizerDismissed(true) },
                     onDismissLoudness = { equalizerViewModel.setLoudnessDismissed(true) }
                 )
+                }
             }
             
             item(key = "volume_control") {
@@ -367,65 +349,28 @@ fun EqualizerScreen(
             }
         }
         
-        CollapsibleCommonTopBar(
-            title = stringResource(R.string.settings_category_equalizer_title),
-            collapseFraction = collapseFraction,
-            headerHeight = currentTopBarHeightDp,
-            onBackClick = { navController.popBackStack() },
-            expandedTitleStartPadding = 20.dp,
-            collapsedTitleStartPadding = 72.dp,
-            actions = {
-                FilledIconButton(
-                    onClick = { equalizerViewModel.cycleViewMode() },
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                ) {
-                    Icon(
-                        imageVector = when(uiState.viewMode) {
-                            EqualizerViewMode.SLIDERS -> Icons.Rounded.GraphicEq
-                            EqualizerViewMode.GRAPH -> Icons.AutoMirrored.Rounded.ShowChart
-                            EqualizerViewMode.HYBRID -> Icons.AutoMirrored.Rounded.ViewQuilt
-                        },
-                        contentDescription = stringResource(R.string.presentation_batch_d_eq_change_view_mode_cd)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                val isEnabled = uiState.isEnabled
-                val powerButtonCorner by animateIntAsState(
-                    targetValue = if (isEnabled) 50 else 12,
-                    label = "PowerButtonShape"
-                )
-
-                FilledIconToggleButton(
-                    checked = isEnabled,
-                    onCheckedChange = { equalizerViewModel.toggleEqualizer() },
-                    shape = RoundedCornerShape(powerButtonCorner),
-                    colors = IconButtonDefaults.filledIconToggleButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PowerSettingsNew,
-                        contentDescription = if (isEnabled) {
-                            stringResource(R.string.presentation_batch_d_eq_disable_cd)
-                        } else {
-                            stringResource(R.string.presentation_batch_d_eq_enable_cd)
-                        }
-                    )
-                }
-                
-                Spacer(modifier = Modifier.width(12.dp))
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding().height(56.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { navController.popBackStack() }) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
             }
-        )
+            Text(stringResource(R.string.settings_category_equalizer_title),
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Switch(checked = uiState.isEnabled, onCheckedChange = { equalizerViewModel.toggleEqualizer() },
+                colors = equalizerSwitchColors(), modifier = Modifier.scale(0.72f).semantics { contentDescription = "Equalizer" })
+        }
     }
 }
+}
+
+@Composable
+private fun equalizerSwitchColors() = SwitchDefaults.colors(
+    uncheckedThumbColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+    uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+    uncheckedBorderColor = Color.Transparent
+)
 
 @Composable
 private fun PresetTabsRow(
@@ -434,75 +379,24 @@ private fun PresetTabsRow(
     onPresetSelected: (EqualizerPreset) -> Unit,
     onEditClick: () -> Unit
 ) {
-    val showTabIndicator = false
-    val selectedIndex = remember(presets, selectedPreset) {
-        if (selectedPreset.isCustom || selectedPreset.name == "custom") {
-             presets.indexOfLast { it.name == "Custom" || it.name == "custom" }
-        } else {
-             presets.indexOfFirst { it.name == selectedPreset.name }.coerceAtLeast(0)
-        }
-    }.coerceAtLeast(0)
-    val coroutineScope = rememberCoroutineScope()
-    
-    PrimaryScrollableTabRow(
-        selectedTabIndex = selectedIndex,
-        edgePadding = 12.dp,
-        containerColor = Color.Transparent,
-        divider = {},
-        indicator = {
-            if (showTabIndicator) {
-                 TabRowDefaults.PrimaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(selectedTabIndex = selectedIndex),
-                    height = 3.dp,
-                    width = 20.dp,
-                    shape = RoundedCornerShape(3.dp),
-                    color = MaterialTheme.colorScheme.primary
-                 )
-            }
-        },
-        modifier = Modifier.fillMaxWidth().height(56.dp)
-    ) {
-        presets.forEachIndexed { index, preset ->
-            val isPinnedCustom = preset.isCustom
-            
-            TabAnimation(
-                index = index,
-                title = preset.name,
-                unselectedColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                selectedIndex = selectedIndex,
-                onClick = { onPresetSelected(preset) }
+    LazyRow(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        items(presets, key = { it.name }) { preset ->
+            val selected = preset.name == selectedPreset.name
+            Surface(
+                onClick = { onPresetSelected(preset) },
+                shape = RoundedCornerShape(50),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = preset.displayName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selectedIndex == index) FontWeight.Bold else FontWeight.Medium
-                    )
-                    if (isPinnedCustom) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = stringResource(R.string.presentation_batch_d_eq_custom_preset_cd),
-                            modifier = Modifier.size(10.dp),
-                            tint = if (selectedIndex == index) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary 
-                        )
-                    }
-                }
+                Text(preset.displayName, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge)
             }
         }
-        
-        TabAnimation(
-            index = -1,
-            title = stringResource(R.string.presentation_batch_d_eq_edit_tab_title),
-            unselectedColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-            selectedIndex = selectedIndex,
-            onClick = onEditClick 
-        ) {
-             Icon(
-                Icons.Rounded.Edit,
-                contentDescription = stringResource(R.string.presentation_batch_d_eq_edit_presets_cd),
-                modifier = Modifier.size(18.dp)
-            )
+        item(key = "edit_presets") {
+            IconButton(onClick = onEditClick) {
+                Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.presentation_batch_d_eq_edit_presets_cd))
+            }
         }
     }
 }
@@ -537,121 +431,45 @@ private fun BandSlidersSection(
             modifier = Modifier.padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-            ) {
-                 val isCustomOrSaved = editingPresetName != null || currentPreset.name == "custom" || currentPreset.isCustom
-                 val displayLabel = editingPresetName ?: currentPreset.displayName
-                 
-                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = CircleShape,
-                    onClick = onPresetsListClick,
-                    enabled = isCustomOrSaved 
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = displayLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                        
-                        if (isCustomOrSaved) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = stringResource(R.string.presentation_batch_d_eq_presets_cd),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
+            Text("Frequency bands", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (isEnabled) "Drag to adjust the sound" else "Turn on the equalizer to adjust bands",
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val isCustomOrSaved = true
+                val displayLabel = editingPresetName ?: currentPreset.displayName
+                if (isCustomOrSaved) {
+                    TextButton(onClick = onPresetsListClick, modifier = Modifier.weight(1f)) {
+                        Text(displayLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.ExpandMore, contentDescription = "Choose saved preset",
+                            modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                } else {
+                    Text(displayLabel, modifier = Modifier.weight(1f).padding(start = 12.dp),
+                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 }
-                
                 if (currentPreset.name == "custom" && editingPresetName == null) {
-                     Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = CircleShape,
-                        onClick = onSaveClick
-                    ) {
-                          Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                             Icon(
-                                 imageVector = Icons.Rounded.Save,
-                                 contentDescription = null,
-                                 modifier = Modifier.size(20.dp),
-                                 tint = MaterialTheme.colorScheme.onTertiaryContainer
-                             )
-                             Spacer(modifier = Modifier.width(6.dp))
-                             Text(
-                                 text = stringResource(R.string.action_save),
-                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                 fontWeight = FontWeight.Bold
-                             )
-                          }
-                     }
+                    TextButton(onClick = onSaveClick) { Text("Save preset") }
                 }
-                
                 if (editingPresetName != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = CircleShape,
-                        onClick = onUpdateClick
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Save,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.presentation_batch_d_action_update),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
+                    TextButton(onClick = onUpdateClick) { Text("Update") }
+                    var menuExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More preset actions")
                         }
-                    }
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        shape = CircleShape,
-                        onClick = onSaveClick
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Save,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.equalizer_action_save_new),
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Save a copy") },
+                                onClick = { menuExpanded = false; onSaveClick() })
                         }
                     }
                 }
             }
-            
+
             Spacer(modifier = Modifier.height(10.dp))
 
             when (viewMode) {
@@ -681,7 +499,7 @@ private fun BandSlidersSection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(270.dp),
+                                .height(220.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
                             val start = page * 5
@@ -699,8 +517,10 @@ private fun BandSlidersSection(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(if (pagerState.currentPage == 0) "1–5 of 10 · Swipe for more" else "6–10 of 10 · Swipe to go back",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth(),
@@ -734,7 +554,7 @@ private fun GraphBandSliders(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(290.dp)
+            .height(240.dp)
     ) {
         val density = LocalDensity.current
         
@@ -768,12 +588,18 @@ private fun GraphBandSliders(
                         enabled = isEnabled,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .semantics {
+                                contentDescription = "${frequencies.getOrElse(index) { "" }}, $level dB"
+                                progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat(), -15f..15f, 29)
+                                if (isEnabled) setProgress { value -> onBandLevelChanged(index, value.roundToInt().coerceIn(-15, 15)); true }
+                                else disabled()
+                            },
                         activeTrackColor = Color.Transparent, 
                         inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
                         thumbColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         trackThickness = 4.dp, 
-                        thumbSize = 16.dp,
+                        thumbSize = 12.dp,
                         thumbShape = CircleShape
                     )
 
@@ -799,7 +625,7 @@ private fun GraphBandSliders(
                 
                 val sliderTopPadding = 20.dp.toPx()
                 val sliderBottomPadding = 24.dp.toPx()
-                val thumbSize = 16.dp.toPx()
+                val thumbSize = 12.dp.toPx()
                 val verticalPadding = 4.dp.toPx()
                 val availableHeight = size.height - sliderTopPadding - sliderBottomPadding
                 val trackHeight = availableHeight - thumbSize - (verticalPadding * 2)
@@ -813,6 +639,7 @@ private fun GraphBandSliders(
                     Offset(x, y)
                 }
                 
+                drawLine(color = primaryColor.copy(alpha = 0.22f), start = Offset(0f, topOffset + trackHeight / 2), end = Offset(size.width, topOffset + trackHeight / 2), strokeWidth = 1.dp.toPx())
                 if (points.isNotEmpty()) {
                     path.moveTo(points[0].x, points[0].y)
                     
@@ -874,25 +701,13 @@ private fun VerticalBandSlider(
             .width(56.dp)
             .fillMaxHeight()
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isEnabled) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHighest
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (level >= 0) "+$level" else "$level",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isEnabled) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp
-            )
-        }
-        
+        Text(
+            text = (if (level > 0) "+$level" else "$level") + " dB",
+            modifier = Modifier.height(28.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
         Spacer(modifier = Modifier.height(8.dp))
         
         CustomVerticalSlider(
@@ -902,11 +717,20 @@ private fun VerticalBandSlider(
             enabled = isEnabled,
             modifier = Modifier
                 .weight(1f)
-                .width(40.dp),
+                .width(48.dp)
+                .semantics {
+                    contentDescription = "$frequency, $level dB"
+                    progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat(), -15f..15f, 29)
+                    if (isEnabled) setProgress { value -> onLevelChanged(value.roundToInt().coerceIn(-15, 15)); true }
+                    else disabled()
+                },
+            trackThickness = 8.dp,
+            thumbSize = 20.dp,
+            thumbShape = CircleShape,
             activeTrackColor = if (isEnabled) MaterialTheme.colorScheme.primary 
                               else MaterialTheme.colorScheme.onSurfaceVariant,
             inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            thumbColor = if (isEnabled) MaterialTheme.colorScheme.onPrimary
+            thumbColor = if (isEnabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant
         )
         
@@ -1134,13 +958,11 @@ private fun EffectControlsSection(
     onDismissVirtualizer: () -> Unit,
     onDismissLoudness: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .height(androidx.compose.foundation.layout.IntrinsicSize.Max)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         if (isBassBoostSupported) {
             EffectCard(
@@ -1152,8 +974,9 @@ private fun EffectControlsSection(
                 onEnabledChange = onBassBoostEnabledChange
             )
         } else if (!isBassBoostDismissed) {
-             UnsupportedEffectCard(
+             UnsupportedEffectRow(
                 title = stringResource(R.string.presentation_batch_d_eq_bass_boost),
+                message = "Unavailable for this audio session",
                 onDismiss = onDismissBassBoost
             )
         }
@@ -1168,8 +991,9 @@ private fun EffectControlsSection(
                 onEnabledChange = onVirtualizerEnabledChange
             )
         } else if (!isVirtualizerDismissed) {
-             UnsupportedEffectCard(
+             UnsupportedEffectRow(
                 title = stringResource(R.string.presentation_batch_d_eq_virtualizer),
+                message = "Unavailable for this audio session",
                 onDismiss = onDismissVirtualizer
             )
         }
@@ -1184,8 +1008,9 @@ private fun EffectControlsSection(
                 onEnabledChange = onLoudnessEnabledChange
             )
         } else if (!isLoudnessDismissed) {
-             UnsupportedEffectCard(
+             UnsupportedEffectRow(
                 title = stringResource(R.string.presentation_batch_d_eq_loudness),
+                message = "Unavailable for this audio session",
                 onDismiss = onDismissLoudness
             )
         }
@@ -1201,65 +1026,48 @@ private fun EffectCard(
     onValueChange: (Float) -> Unit,
     onEnabledChange: (Boolean) -> Unit
 ) {
-    Card(
-        modifier = Modifier.width(150.dp).fillMaxHeight(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        shape = RoundedCornerShape(24.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .width(150.dp)
-                    .height(110.dp) 
-            ) {
-                Box(
-                    modifier = Modifier
-                        .requiredSize(150.dp)
-                        .offset(y = (5).dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    WavyArcSlider(
-                        value = value,
-                        onValueChange = onValueChange,
-                        modifier = Modifier.fillMaxSize(),
-                        enabled = isEnabled,
-                        valueRange = valueRange,
-                        activeTrackColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                        thumbColor = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        waveAmplitude = 3.dp
-                    )
-                    
-                    val percentage = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start) * 100).toInt()
-                    Text(
-                        text = stringResource(R.string.ui_format_percent_d, percentage),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    val percentage = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start) * 100).roundToInt()
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium)
+            Text(if (isEnabled) "$percentage%" else "Off", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Switch(checked = isEnabled, onCheckedChange = onEnabledChange,
+                    modifier = Modifier.scale(0.72f).semantics { contentDescription = title },
+                    colors = equalizerSwitchColors())
             }
-            
-            Switch(
-                checked = isEnabled,
-                onCheckedChange = onEnabledChange,
-                modifier = Modifier.scale(0.8f) 
-            )
-            
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
         }
+        EqualizerBar(value = value.coerceIn(valueRange), onValueChange = onValueChange,
+            valueRange = valueRange, enabled = isEnabled, modifier = Modifier.fillMaxWidth())
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EqualizerBar(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    enabled: Boolean = true
+) {
+    val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
+    val foreground = if (enabled) MaterialTheme.colorScheme.primary else
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f).compositeOver(surface)
+    val background = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.22f else 0.12f).compositeOver(surface)
+    Slider(
+        value = value, onValueChange = onValueChange, valueRange = valueRange,
+        enabled = enabled, modifier = modifier,
+        thumb = { Box(Modifier.size(14.dp).clip(CircleShape).background(foreground)) },
+        track = {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(background)) {
+                Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(foreground))
+            }
+        }
+    )
 }
 
 @Composable
@@ -1321,50 +1129,15 @@ private fun UnsupportedEffectRow(
     message: String = "",
     onDismiss: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-        ),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        val resolvedMessage = if (message.isNotEmpty()) {
-            message
-        } else {
-            stringResource(R.string.presentation_batch_d_eq_effect_not_supported_device)
+    val resolvedMessage = message.ifEmpty { stringResource(R.string.presentation_batch_d_eq_effect_not_supported_device) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(resolvedMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(
-            modifier = Modifier
-                .padding(12.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Block,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-                Text(
-                    text = resolvedMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
-                )
-            }
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.dismiss),
-                    tint = MaterialTheme.colorScheme.onErrorContainer
-                )
-            }
+        IconButton(onClick = onDismiss) {
+            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.dismiss),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1449,22 +1222,22 @@ private fun VolumeControlCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        shape = RoundedCornerShape(24.dp)
+        shape = RoundedCornerShape(18.dp)
     ) {
         Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.Start
         ) {
             Text(
                 text = stringResource(R.string.presentation_batch_d_eq_volume),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
@@ -1473,7 +1246,7 @@ private fun VolumeControlCard(
                 )
                 
                 Column(modifier = Modifier.weight(1f)) {
-                    Slider(
+                    EqualizerBar(
                         value = volume,
                         onValueChange = { newValue ->
                             val currentPercent = (newValue * 100).roundToInt()
@@ -1484,13 +1257,7 @@ private fun VolumeControlCard(
                             }
                             onVolumeChange(newValue)
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        track = { sliderState ->
-                            SliderDefaults.Track(
-                                sliderState = sliderState,
-                                modifier = Modifier.height(36.dp)
-                            )
-                        }
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 
@@ -1619,7 +1386,7 @@ private fun HybridBandSliders(
                 }
             }
 
-             Spacer(modifier = Modifier.height(24.dp))
+             Spacer(modifier = Modifier.height(8.dp))
 
              HorizontalPager(
                  state = pagerState, 
@@ -1684,26 +1451,19 @@ private fun HybridHorizontalSlider(
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            androidx.compose.material3.Slider(
-                value = level.toFloat(),
-                onValueChange = { 
+            EqualizerBar(
+                value = level.toFloat().coerceIn(-15f, 15f),
+                onValueChange = {
                     val intVal = it.roundToInt()
                     if (intVal != lastHapticValue) {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         lastHapticValue = intVal
                     }
-                    onLevelChanged(intVal) 
+                    onLevelChanged(intVal)
                 },
                 valueRange = -15f..15f,
-                steps = 0,
                 enabled = isEnabled,
-                modifier = Modifier.fillMaxWidth(),
-                track = { sliderState ->
-                     SliderDefaults.Track(
-                        sliderState = sliderState,
-                        modifier = Modifier.height(36.dp)
-                    )
-                }
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

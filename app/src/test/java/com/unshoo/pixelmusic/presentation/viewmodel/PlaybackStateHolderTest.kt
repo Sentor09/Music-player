@@ -10,6 +10,7 @@ import com.unshoo.pixelmusic.data.service.player.DualPlayerEngine
 import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import androidx.media3.session.MediaController
+import androidx.media3.common.Player
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ExtendWith(MainCoroutineExtension::class)
@@ -54,6 +56,37 @@ class PlaybackStateHolderTest {
     init {
         every { appContext.getSystemService(Context.POWER_SERVICE) } returns powerManager
         every { powerManager.isInteractive } returns true
+    }
+
+    @Test
+    fun `play pause cancels playback while buffering`() {
+        val controller = mockk<MediaController>(relaxed = true)
+        every { controller.isConnected } returns true
+        every { controller.isPlaying } returns false
+        every { controller.playWhenReady } returns true
+        every { controller.playbackState } returns Player.STATE_BUFFERING
+        val holder = createHolder()
+        holder.setMediaController(controller)
+
+        holder.playPause()
+
+        verify(exactly = 1) { controller.pause() }
+        verify(exactly = 0) { controller.play() }
+    }
+
+    @Test
+    fun `play pause restarts ended playback`() {
+        val controller = mockk<MediaController>(relaxed = true)
+        every { controller.isConnected } returns true
+        every { controller.playWhenReady } returns true
+        every { controller.playbackState } returns Player.STATE_ENDED
+        val holder = createHolder()
+        holder.setMediaController(controller)
+
+        holder.playPause()
+
+        verify(exactly = 1) { controller.play() }
+        verify(exactly = 0) { controller.pause() }
     }
 
     @Test

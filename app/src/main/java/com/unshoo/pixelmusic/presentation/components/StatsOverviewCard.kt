@@ -53,81 +53,42 @@ fun StatsOverviewCard(
     summary: PlaybackStatsRepository.PlaybackStatsSummary?,
     onClick: () -> Unit
 ) {
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val shape = AbsoluteSmoothCornerShape(
-        cornerRadiusTL = 28.dp,
-        smoothnessAsPercentTR = 60,
-        cornerRadiusBR = 28.dp,
-        smoothnessAsPercentTL = 60,
-        cornerRadiusBL = 28.dp,
-        smoothnessAsPercentBR = 60,
-        cornerRadiusTR = 28.dp,
-        smoothnessAsPercentBL = 60,
-    )
-
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         onClick = onClick
     ) {
-        Box(
-            modifier = Modifier
-                .background(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
-                )
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(color = MaterialTheme.colorScheme.surfaceContainer),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        Modifier.padding(start = 24.dp, top = 24.dp, bottom = 24.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.presentation_batch_g_stats_overview_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = stringResource((summary?.range ?: StatsTimeRange.WEEK).displayNameRes()),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.presentation_batch_g_stats_overview_title),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource((summary?.range ?: StatsTimeRange.WEEK).displayNameRes()),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary)
+            }
+            if (summary != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(formatListeningDurationCompact(summary.totalDurationMs),
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.presentation_batch_g_stats_hero_listening),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 24.dp)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                    Column(Modifier.weight(1f)) {
+                        Text(summary.totalPlayCount.toString(), style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.presentation_batch_g_stats_hero_plays),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-
-                Crossfade(
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-                    targetState = summary
-                ) { currentSummary ->
-                    if (currentSummary == null) {
-                        PlaceholderOverviewContent()
-                    } else {
-                        OverviewContent(currentSummary)
-                    }
-                }
+                MiniListeningTimeline(summary)
+            } else {
+                Text("Your listening stats will appear here.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -226,7 +187,7 @@ private fun MiniListeningTimeline(summary: PlaybackStatsRepository.PlaybackStats
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(96.dp),
+            .height(52.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Bottom
     ) {
@@ -245,13 +206,13 @@ private fun MiniListeningTimeline(summary: PlaybackStatsRepository.PlaybackStats
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((70.dp * heightFraction).coerceAtLeast(10.dp))
+                        .height((30.dp * heightFraction).coerceAtLeast(3.dp))
                         .clip(CircleShape)
                         .background(
                             color = MaterialTheme.colorScheme.primary
                         )
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = entry?.label ?: "",
                     style = MaterialTheme.typography.labelSmall,

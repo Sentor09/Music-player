@@ -20,6 +20,16 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,6 +54,7 @@ import kotlinx.collections.immutable.ImmutableList
 @Composable
 fun CustomPresetsSheet(
     presets: ImmutableList<EqualizerPreset>,
+    selectedName: String?,
     pinnedPresetsNames: ImmutableList<String>,
     onPresetSelected: (EqualizerPreset) -> Unit,
     onPinToggled: (EqualizerPreset) -> Unit,
@@ -71,6 +82,10 @@ fun CustomPresetsSheet(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)
             )
 
+            Text("Tap a preset to use it, or open its options to manage it.",
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             if (presets.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -90,6 +105,7 @@ fun CustomPresetsSheet(
                         CustomPresetItem(
                             preset = preset,
                             isPinned = pinnedPresetsNames.contains(preset.name),
+                            isSelected = selectedName == preset.name,
                             onClick = {
                                 onPresetSelected(preset)
                                 onDismiss()
@@ -114,68 +130,42 @@ fun CustomPresetsSheet(
 private fun CustomPresetItem(
     preset: EqualizerPreset,
     isPinned: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
     onPinClick: () -> Unit,
     onRenameClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = preset.displayName.firstOrNull()?.toString()?.uppercase() ?: "C",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    fontFamily = RoundedSans
-                )
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                Text(
-                    text = preset.displayName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontFamily = RoundedSans,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val accent = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF91D8D3) else Color(0xFF006B67)
+    if (confirmDelete) {
+        AlertDialog(onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete preset?") },
+            text = { Text("Delete '${preset.displayName}'? This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDeleteClick() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Text(preset.displayName, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(if (isSelected) "Selected" else if (isPinned) "Pinned · Tap to use" else "Tap to use",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        
-        Row {
-             IconButton(onClick = onPinClick) {
-                Icon(
-                    imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = if (isPinned) stringResource(R.string.presentation_batch_g_presets_cd_unpin) else stringResource(R.string.presentation_batch_g_presets_cd_pin),
-                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Preset options")
             }
-            IconButton(onClick = onRenameClick) {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = stringResource(R.string.presentation_batch_g_presets_cd_rename),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onDeleteClick) {
-                Icon(
-                    imageVector = Icons.Outlined.Delete,
-                    contentDescription = stringResource(R.string.presentation_batch_g_presets_cd_delete),
-                    tint = MaterialTheme.colorScheme.error
-                )
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                DropdownMenuItem(text = { Text(if (isPinned) "Unpin" else "Pin") },
+                    onClick = { menuExpanded = false; onPinClick() })
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { menuExpanded = false; onRenameClick() })
+                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                    onClick = { menuExpanded = false; confirmDelete = true })
             }
         }
     }

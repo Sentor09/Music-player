@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,6 +60,7 @@ import com.unshoo.pixelmusic.presentation.components.AutoScrollingText
 import com.unshoo.pixelmusic.presentation.components.ShimmerBox
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
+import com.unshoo.pixelmusic.ui.theme.EditorialSpacing
 import com.unshoo.pixelmusic.presentation.components.SmartImage
 
 @Immutable
@@ -106,13 +108,14 @@ fun EnhancedSongListItem(
     isSelectionMode: Boolean = false,
     showMoreOptionsButton: Boolean = true,
     onLongPress: () -> Unit = {},
+    editorialContentPadding: PaddingValues = PaddingValues(horizontal = EditorialSpacing.small, vertical = EditorialSpacing.small),
     onMoreOptionsClick: (Song) -> Unit,
     onClick: () -> Unit
 ) {
     if (editorial && !isSelectionMode && !isLoading) {
         com.unshoo.pixelmusic.presentation.components.EditorialMediaRow(
             song.albumArtUriString, if (showTrackNumber && song.trackNumber > 0) "${song.trackNumber}  ${song.title}" else song.title, listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · "),
-            onClick, modifier, isPlaying = isCurrentSong, onLongClick = onLongPress
+            onClick, modifier, isPlaying = isCurrentSong, onLongClick = onLongPress, contentPadding = editorialContentPadding
         ) {
             if (isCurrentSong) Icon(Icons.Rounded.GraphicEq, "Current track")
             Text(android.text.format.DateUtils.formatElapsedTime(song.duration / 1000), style = MaterialTheme.typography.bodySmall)

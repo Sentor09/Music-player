@@ -54,3 +54,18 @@ The 4×2, 2×2 and adaptive small widgets initially had build coverage only. The
 ## Definition of done
 
 The portrait UI redesign is complete and device-verified across the main flows. The remaining functional work consists of data- and hardware-gated verification and the scoped service and data contracts above. The cold widget transport defect is fixed and verified on the Samsung. DJSpace placement, the legacy-color inventory and the recorded visual observations remain separate close-out decisions.
+
+
+## Post-redesign equalizer fixes and decisions — pending
+
+The equalizer UI/accessibility changes are **not device-verified** and are not added to the verified redesign list. Custom curve preservation and pinned custom preset visibility are post-redesign behavioral changes; duplicate-name rejection is a product decision requiring sign-off. The existing equalizer ViewModel diff crosses the stated review boundary. See [equalizer reclassification and stop](UI_REDESIGN_NOTES.md#equalizer-review-reclassification--stop).
+
+
+## Post-redesign decisions — equalizer
+
+Duplicate names are to be rejected; enforcement at the repository boundary is proposed and awaits separate sign-off. Dialog validation is not a repository guarantee. The equalizer UI/accessibility changes remain **unverified on the requested Samsung** and are not in the verified list. See [equalizer follow-up](UI_REDESIGN_NOTES.md#equalizer-contract-revert-and-verification--follow-up).
+
+
+### Equalizer OnePlus device pass — incomplete
+
+Equalizer device verification was partially performed on OnePlus CPH2707 (Android 16). Samsung SM-M336BU was not connected; the passing observations are OnePlus-only, and Samsung re-check is optional. The equalizer is **not moved to the verified list**: 200% graph labels overlap and spoken TalkBack band labels remain unverified. The debug install/build passed, and the tested custom band survived both return timings and force-stop. Audio remains a human check. Duplicate-name repository enforcement remains a pending data-layer decision. [Evidence and results](UI_REDESIGN_NOTES.md#equalizer-device-verification-oneplus-cph2707)

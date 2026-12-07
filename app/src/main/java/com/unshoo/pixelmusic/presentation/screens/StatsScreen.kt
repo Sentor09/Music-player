@@ -4,6 +4,7 @@ package com.unshoo.pixelmusic.presentation.screens
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -48,6 +49,9 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Hearing
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -144,7 +148,7 @@ import com.unshoo.pixelmusic.ui.theme.ExpTitleTypography
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
-private const val PULL_TO_REFRESH_MIN_DURATION_MS = 3500L
+private const val PULL_TO_REFRESH_MIN_DURATION_MS = 500L
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -155,70 +159,16 @@ fun StatsScreen(
     val uiState by statsViewModel.uiState.collectAsStateWithLifecycle()
     val summary = uiState.summary
     val lazyListState = rememberLazyListState()
-    val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
-
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val minTopBarHeight = 62.dp + statusBarHeight
-    val maxTopBarHeight = 176.dp
-
-    val minTopBarHeightPx = with(density) { minTopBarHeight.toPx() }
-    val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
-
-    val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
-    var collapseFraction by remember { mutableStateOf(0f) }
-
-    LaunchedEffect(topBarHeight.value) {
-        collapseFraction = 1f - ((topBarHeight.value - minTopBarHeightPx) / (maxTopBarHeightPx - minTopBarHeightPx)).coerceIn(0f, 1f)
-    }
-
-    val nestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                val scrollingDown = delta < 0
-
-                if (!scrollingDown && (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0)) {
-                    return Offset.Zero
-                }
-
-                val previousHeight = topBarHeight.value
-                val newHeight = (previousHeight + delta).coerceIn(minTopBarHeightPx, maxTopBarHeightPx)
-                val consumed = newHeight - previousHeight
-
-                if (consumed.roundToInt() != 0) {
-                    coroutineScope.launch {
-                        topBarHeight.snapTo(newHeight)
-                    }
-                }
-
-                val canConsume = !(scrollingDown && newHeight == minTopBarHeightPx)
-                return if (canConsume) Offset(0f, consumed) else Offset.Zero
-            }
-        }
-    }
-
-    LaunchedEffect(lazyListState.isScrollInProgress) {
-        if (!lazyListState.isScrollInProgress) {
-            val shouldExpand = topBarHeight.value > (minTopBarHeightPx + maxTopBarHeightPx) / 2
-            val canExpand = lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
-            val target = if (shouldExpand && canExpand) maxTopBarHeightPx else minTopBarHeightPx
-
-            if (topBarHeight.value != target) {
-                coroutineScope.launch {
-                    topBarHeight.animateTo(target, spring(stiffness = Spring.StiffnessMedium))
-                }
-            }
-        }
-    }
-
-    val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-    val tabsHeight = 62.dp
-    val showRangeTabIndicator = false
-    val tabIndicatorExtraSpacing = if (showRangeTabIndicator) 8.dp else 0.dp
-    val tabContentSpacing = 20.dp
+    val currentTopBarHeightDp = statusBarHeight + 56.dp
+    val tabsHeight = 56.dp
+    val tabIndicatorExtraSpacing = 0.dp
+    val tabContentSpacing = 12.dp
     var selectedTimelineMetric by rememberSaveable { mutableStateOf(TimelineMetric.ListeningTime) }
     var selectedCategoryDimension by rememberSaveable { mutableStateOf(CategoryDimension.Song) }
+    var selectedRanking by rememberSaveable { mutableStateOf(0) }
+    var showInsights by rememberSaveable { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
     var isPullRefreshAnimating by remember { mutableStateOf(false) }
     var isPullRefreshMinDelayActive by remember { mutableStateOf(false) }
@@ -258,12 +208,12 @@ fun StatsScreen(
         state = pullToRefreshState,
         modifier = Modifier.fillMaxSize(),
         indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
+            PullToRefreshDefaults.Indicator(
                 state = pullToRefreshState,
                 isRefreshing = isPullRefreshAnimating,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + 4.dp)
+                    .padding(top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing - 52.dp)
             )
         }
     ) {
@@ -271,15 +221,12 @@ fun StatsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
-                .nestedScroll(nestedScrollConnection)
         ) {
             if (uiState.isLoading && summary == null) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ContainedLoadingIndicator()
                 }
             } else {
-                val showDailyRhythm = summary?.range == StatsTimeRange.DAY || summary?.range == StatsTimeRange.WEEK
-
                 LazyColumn(
                     state = lazyListState,
                     modifier = Modifier
@@ -288,7 +235,7 @@ fun StatsScreen(
                         top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing + 0.dp,
                         bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item(key = "hero_section") {
                         StatsHeroSection(
@@ -296,58 +243,63 @@ fun StatsScreen(
                             modifier = Modifier.padding(horizontal = 20.dp)
                         )
                     }
-                    if (summary?.range == StatsTimeRange.WEEK) item(key = "calendar_week") {
-                        CalendarWeekCard(summary?.timeline.orEmpty())
+                    item(key = "activity_chart") {
+                        CompactActivityCard(summary)
                     }
-                    item(key = "top_artists") {
-                        RankingCard("Top artists", summary?.topArtists.orEmpty().map {
-                            RankedMedia(it.artist, "${it.playCount} plays · ${it.uniqueSongs} tracks", null, it.totalDurationMs)
-                        })
+                    item(key = "top_music") {
+                        val entries = when (selectedRanking) {
+                            1 -> summary?.topArtists.orEmpty().map {
+                                RankedMedia(it.artist, "${it.playCount} ${if (it.playCount == 1) "play" else "plays"} · ${it.uniqueSongs} ${if (it.uniqueSongs == 1) "track" else "tracks"}", null, it.totalDurationMs)
+                            }
+                            2 -> summary?.topAlbums.orEmpty().map {
+                                RankedMedia(it.album, "${it.playCount} ${if (it.playCount == 1) "play" else "plays"} · ${it.uniqueSongs} ${if (it.uniqueSongs == 1) "track" else "tracks"}", it.albumArtUri, it.totalDurationMs)
+                            }
+                            else -> summary?.topSongs.orEmpty().map {
+                                RankedMedia(it.title, "${it.artist} · ${it.playCount} ${if (it.playCount == 1) "play" else "plays"}", it.albumArtUri, it.totalDurationMs)
+                            }
+                        }
+                        CompactRankingCard(entries, selectedRanking) { selectedRanking = it }
                     }
-                    item(key = "top_albums") {
-                        RankingCard("Top albums", summary?.topAlbums.orEmpty().map {
-                            RankedMedia(it.album, "${it.playCount} plays · ${it.uniqueSongs} tracks", it.albumArtUri, it.totalDurationMs)
-                        })
+                    item(key = "compact_habits") {
+                        CompactListeningHabits(summary, Modifier.padding(horizontal = EditorialSpacing.screen))
                     }
-                    item(key = "top_songs") {
-                        RankingCard("Top songs", summary?.topSongs.orEmpty().map {
-                            RankedMedia(it.title, "${it.artist} · ${it.playCount} plays", it.albumArtUri, it.totalDurationMs)
-                        })
+                    item(key = "insights_toggle") {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = EditorialSpacing.screen)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable { showInsights = !showInsights }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("More insights", style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text("Detailed charts and track history", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(if (showInsights) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (showInsights) "Hide insights" else "Show insights")
+                        }
                     }
-                    item {
-                        ListeningTimelineSection(
-                            summary = summary,
-                            selectedMetric = selectedTimelineMetric,
-                            onMetricSelected = { selectedTimelineMetric = it },
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        CategoryMetricsSection(
-                            summary = summary,
-                            selectedDimension = selectedCategoryDimension,
-                            onDimensionSelected = { selectedCategoryDimension = it },
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-
-                    item {
-                        ListeningHabitsCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        TrackConcentrationCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
-                    }
-                    item {
-                        SongStatsCard(
-                            summary = summary,
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
+                    if (showInsights) {
+                        item(key = "detailed_timeline") {
+                            ListeningTimelineSection(summary, selectedTimelineMetric,
+                                onMetricSelected = { selectedTimelineMetric = it },
+                                modifier = Modifier.padding(horizontal = 20.dp))
+                        }
+                        item(key = "detailed_categories") {
+                            CategoryMetricsSection(summary, selectedCategoryDimension,
+                                onDimensionSelected = { selectedCategoryDimension = it },
+                                modifier = Modifier.padding(horizontal = 20.dp))
+                        }
+                        item(key = "detailed_habits") {
+                            ListeningHabitsCard(summary, Modifier.padding(horizontal = 20.dp))
+                        }
+                        item(key = "track_concentration") {
+                            TrackConcentrationCard(summary, Modifier.padding(horizontal = 20.dp))
+                        }
+                        item(key = "all_tracks") {
+                            SongStatsCard(summary, Modifier.padding(horizontal = 20.dp))
+                        }
                     }
                 }
             }
@@ -358,46 +310,22 @@ fun StatsScreen(
                     .fillMaxWidth()
                     .zIndex(5f)
             ) {
-                val solidAlpha = (collapseFraction * 2f).coerceIn(0f, 1f)
-                val backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = solidAlpha)
-
-                Column(
-                    modifier = Modifier
-                        .background(backgroundColor)
-                        .padding(bottom = 8.dp)
-                ) {
-                    CollapsibleCommonTopBar(
-                        title = stringResource(R.string.presentation_batch_g_stats_title),
-                        collapseFraction = collapseFraction,
-                        headerHeight = currentTopBarHeightDp,
-                        onBackClick = { navController.popBackStack() },
-                        containerColor = Color.Transparent,
-                        actions = {
-                            FilledIconButton(
-                                modifier = Modifier
-                                    .padding(end = 12.dp),
-                                onClick = statsViewModel::requestStatsRefresh,
-                                enabled = !uiState.isLoading && !uiState.isRefreshing && !isPullRefreshAnimating,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(R.string.presentation_batch_g_stats_cd_refresh)
-                                )
-                            }
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                    Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
                         }
-                    )
-
-                    RangeTabsHeader(
-                        ranges = uiState.availableRanges,
-                        selected = uiState.selectedRange,
-                        onRangeSelected = statsViewModel::onRangeSelected,
-                        indicatorSpacing = tabIndicatorExtraSpacing,
-                        showIndicator = showRangeTabIndicator,
-                    )
+                        Text(stringResource(R.string.presentation_batch_g_stats_title),
+                            modifier = Modifier.weight(1f).padding(start = 8.dp),
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        androidx.compose.material3.IconButton(onClick = statsViewModel::requestStatsRefresh,
+                            enabled = !uiState.isLoading && !uiState.isRefreshing && !isPullRefreshAnimating) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.presentation_batch_g_stats_cd_refresh))
+                        }
+                    }
+                    RangeTabsHeader(ranges = uiState.availableRanges, selected = uiState.selectedRange,
+                        onRangeSelected = statsViewModel::onRangeSelected, indicatorSpacing = 0.dp)
                 }
             }
         }
@@ -417,31 +345,26 @@ private fun StatsHeroSection(
         return
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        HeroCard(
-            title = stringResource(R.string.presentation_batch_g_stats_hero_listening),
-            value = formatListeningDurationCompact(summary.totalDurationMs),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
-
-        HeroCard(
-            title = stringResource(R.string.presentation_batch_g_stats_hero_plays),
-            value = summary.totalPlayCount.toString(),
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
+    Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(formatListeningDurationCompact(summary.totalDurationMs),
+                        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text("Listening time", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(summary.totalPlayCount.toString(), style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Plays", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 }
 
@@ -455,9 +378,9 @@ private fun HeroCard(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(containerColor)
-            .padding(20.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
@@ -468,7 +391,7 @@ private fun HeroCard(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.displayMedium,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = contentColor
         )
@@ -658,50 +581,11 @@ private fun RangeTabsHeader(
     showIndicator: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val selectedIndex = remember(ranges, selected) { ranges.indexOf(selected).coerceAtLeast(0) }
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .zIndex(1f),
-        color = Color.Transparent,
-    ) {
-        PrimaryScrollableTabRow(
-            modifier = if (indicatorSpacing > 0.dp) Modifier.padding(bottom = indicatorSpacing) else Modifier,
-            selectedTabIndex = selectedIndex,
-            edgePadding = 12.dp,
-            divider = {},
-            containerColor = Color.Transparent,
-            indicator = {
-                if (showIndicator) {
-                    TabRowDefaults.PrimaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(
-                            selectedTabIndex = selectedIndex,
-                            matchContentSize = true
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                        height = 3.dp
-                    )
-                }
-            }
-        ) {
-            ranges.forEachIndexed { index, range ->
-                TabAnimation(
-                    index = index,
-                    selectedIndex = selectedIndex,
-                    onClick = { onRangeSelected(range) },
-                    selectedColor = MaterialTheme.colorScheme.primary,
-                    onSelectedColor = MaterialTheme.colorScheme.onPrimary,
-                    unselectedColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    onUnselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    title = stringResource(range.displayNameRes())
-                ) {
-                    Text(
-                        text = stringResource(range.displayNameRes()),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (index == selectedIndex) FontWeight.Bold else FontWeight.Medium
-                    )
-                }
-            }
+    LazyRow(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        itemsIndexed(ranges, key = { _, range -> range.name }) { _, range ->
+            androidx.compose.material3.FilterChip(selected = selected == range,
+                onClick = { onRangeSelected(range) }, label = { Text(stringResource(range.displayNameRes())) })
         }
     }
 }
@@ -1860,6 +1744,110 @@ private fun categoryPaletteFor(dimension: CategoryDimension): CategoryChartPalet
 private data class RankedMedia(val name: String, val detail: String, val artwork: String?, val duration: Long)
 
 @Composable
+private fun CompactActivityCard(summary: PlaybackStatsRepository.PlaybackStatsSummary?) {
+    val entries = summary?.timeline.orEmpty().takeLast(7)
+    Card(Modifier.fillMaxWidth().padding(horizontal = EditorialSpacing.screen),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Listening time", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (summary?.range == StatsTimeRange.WEEK) "By day this week" else "Most recent periods",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (entries.isEmpty() || entries.none { it.totalDurationMs > 0 }) {
+                Text("No listening time in this period", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                val peak = entries.maxOf { it.totalDurationMs }.coerceAtLeast(1L)
+                Row(Modifier.fillMaxWidth().height(112.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Bottom) {
+                    entries.forEach { entry ->
+                        val description = "${entry.label}, ${formatListeningDurationCompact(entry.totalDurationMs)}"
+                        Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = description },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+                            Text(if (entry.totalDurationMs > 0) formatListeningDurationCompact(entry.totalDurationMs) else "—",
+                                style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(4.dp))
+                            Box(Modifier.fillMaxWidth(0.55f)
+                                .height((64.dp * (entry.totalDurationMs.toFloat() / peak)).coerceAtLeast(3.dp))
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = if (entry.totalDurationMs > 0) 1f else 0.25f)))
+                            Spacer(Modifier.height(6.dp))
+                            Text(entry.label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactRankingCard(entries: List<RankedMedia>, selected: Int, onSelected: (Int) -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = EditorialSpacing.screen),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Top music", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Ranked by listening time", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Songs", "Artists", "Albums").forEachIndexed { index, label ->
+                    androidx.compose.material3.FilterChip(selected = selected == index,
+                        onClick = { onSelected(index) }, label = { Text(label) })
+                }
+            }
+            if (entries.isEmpty()) {
+                Text("No listening activity in this period", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+            } else {
+                entries.take(5).forEachIndexed { index, media ->
+                    EditorialMediaRow(media.artwork, "${index + 1}. ${media.name}", media.detail, onClick = null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(formatListeningDurationCompact(media.duration), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactListeningHabits(summary: PlaybackStatsRepository.PlaybackStatsSummary?, modifier: Modifier = Modifier) {
+    Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.presentation_batch_g_stats_section_listening_habits),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (summary == null || summary.totalSessions == 0) {
+                Text("Listening habits will appear as you play music.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                val metrics = listOf(
+                    stringResource(R.string.presentation_batch_g_stats_habit_total_sessions) to summary.totalSessions.toString(),
+                    stringResource(R.string.presentation_batch_g_stats_habit_avg_session) to formatListeningDurationCompact(summary.averageSessionDurationMs),
+                    stringResource(R.string.presentation_batch_g_stats_habit_most_active_day) to (summary.peakDayLabel ?: "—"),
+                    stringResource(R.string.presentation_batch_g_stats_habit_longest_session) to formatListeningDurationCompact(summary.longestSessionDurationMs)
+                )
+                metrics.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { (label, value) ->
+                            Column(Modifier.weight(1f)) {
+                                Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RankingCard(title: String, entries: List<RankedMedia>) {
     Card(Modifier.fillMaxWidth().padding(horizontal = EditorialSpacing.screen)) {
         Column(Modifier.padding(EditorialSpacing.medium)) {
@@ -2016,6 +2004,8 @@ private fun SongStatsCard(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = songSummary.title,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = contentColor
                                         )

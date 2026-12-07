@@ -51,7 +51,8 @@ fun OptimizedAlbumArt(
     placeholderModel: Any? = null,
     placeholderBackground: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     crossfade: Boolean? = null,
-    placeholderIcon: Int? = null
+    placeholderIcon: Int? = null,
+    keepPreviousWhileLoading: Boolean = false
 ) {
     val context = LocalContext.current
     val requestTargetSize = remember(targetSize) {
@@ -118,7 +119,7 @@ fun OptimizedAlbumArt(
                 .build()
         }
     }
-    var lastSuccessPainter by remember(requestModel.data) { mutableStateOf<Painter?>(null) }
+    var lastSuccessPainter by remember(if (keepPreviousWhileLoading) Unit else requestModel.data) { mutableStateOf<Painter?>(null) }
 
     SubcomposeAsyncImage(
         model = requestModel,
@@ -128,8 +129,9 @@ fun OptimizedAlbumArt(
         onSuccess = { state ->
             lastSuccessPainter = state.painter
         },
+        onError = { if (keepPreviousWhileLoading) lastSuccessPainter = null },
         loading = { state ->
-            val cachedPainter = state.painter ?: lastSuccessPainter
+            val cachedPainter = state.painter ?: lastSuccessPainter.takeIf { uri != null }
             if (cachedPainter != null) {
                 SubcomposeAsyncImageContent(painter = cachedPainter)
             } else if (placeholderModel != null) {
@@ -146,7 +148,7 @@ fun OptimizedAlbumArt(
             }
         },
         error = {
-            val cachedPainter = lastSuccessPainter
+            val cachedPainter = lastSuccessPainter.takeUnless { keepPreviousWhileLoading }
             if (cachedPainter != null) {
                 SubcomposeAsyncImageContent(painter = cachedPainter)
             } else {

@@ -2,7 +2,6 @@ package com.unshoo.pixelmusic.presentation.screens
 
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
 import com.unshoo.pixelmusic.presentation.navigation.navigateToTopLevelSafely
-import com.unshoo.pixelmusic.presentation.navigation.navigateSafelyReplacing
 
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -78,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -103,12 +103,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Song
-import com.unshoo.pixelmusic.data.preferences.CollagePattern
-import com.unshoo.pixelmusic.presentation.components.AlbumArtCollage
 import com.unshoo.pixelmusic.presentation.components.BetaInfoBottomSheet
 import com.unshoo.pixelmusic.presentation.jellyfin.dashboard.JellyfinDashboardViewModel
 import com.unshoo.pixelmusic.presentation.navidrome.dashboard.NavidromeDashboardViewModel
-import com.unshoo.pixelmusic.presentation.components.DailyMixSection
 import com.unshoo.pixelmusic.presentation.components.HomeOptionsBottomSheet
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.RecentlyPlayedSection
@@ -482,35 +479,47 @@ fun HomeScreen(
                 } else {
                 if (dailyMixSongs.isNotEmpty()) {
                     item("daily-mixes") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Song mixes", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                                Text("Song mixes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                 OutlinedButton(
                                     onClick = { playerViewModel.playSongs(dailyMixSongs, dailyMixSongs.first(), "Daily Mix") },
-                                    contentPadding = PaddingValues(horizontal = 16.dp)
-                                ) { Text("Play all") }
+                                    modifier = Modifier.height(32.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                ) { Text("Play all", style = MaterialTheme.typography.labelMedium) }
                             }
                             BoxWithConstraints {
-                                val pageWidth = maxWidth * 0.92f
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                val pageWidth = maxWidth
+                                LazyRow(
+                                    modifier = Modifier.layout { measurable, constraints ->
+                                        val inset = EditorialSpacing.screen.roundToPx()
+                                        val fullWidth = constraints.maxWidth + inset * 2
+                                        val placeable = measurable.measure(constraints.copy(minWidth = fullWidth, maxWidth = fullWidth))
+                                        layout(constraints.maxWidth, placeable.height) {
+                                            placeable.placeRelative(-inset, 0)
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     items(dailyMixSongs.chunked(4)) { page ->
-                                        Column(Modifier.width(pageWidth), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Column(Modifier.width(pageWidth)) {
                                             page.forEach { song ->
                                                 val isCurrentSong = currentSong?.id == song.id
                                                 Row(
                                                     Modifier.fillMaxWidth()
                                                         .clip(RoundedCornerShape(8.dp))
-                                                        .background(if (isCurrentSong) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent)
+                                                        .background(if (isCurrentSong) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f) else Color.Transparent)
+                                                        .clickable { playerViewModel.playSongs(dailyMixSongs, song, "Daily Mix") }
                                                         .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
-                                                        .heightIn(min = 60.dp),
+                                                        .heightIn(min = 56.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Row(
-                                                        Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
-                                                            .clickable { playerViewModel.playSongs(dailyMixSongs, song, "Daily Mix") },
+                                                        Modifier.weight(1f),
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        Box(Modifier.size(60.dp).clip(RoundedCornerShape(4.dp))) {
+                                                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(4.dp))) {
                                                             EditorialAlbumArt(
                                                                 song.albumArtUriString, song.title,
                                                                 Modifier.fillMaxSize(), shape = RoundedCornerShape(4.dp),
@@ -518,9 +527,7 @@ fun HomeScreen(
                                                             )
                                                             if (isCurrentSong && isPlaying) {
                                                                 Box(
-                                                                    Modifier.align(Alignment.BottomEnd)
-                                                                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(topStart = 4.dp))
-                                                                        .padding(4.dp)
+                                                                    Modifier.align(Alignment.BottomEnd).padding(5.dp)
                                                                 ) {
                                                                     PlayingEqIcon(Modifier.size(width = 14.dp, height = 12.dp), color = Color.White)
                                                                 }
@@ -528,7 +535,7 @@ fun HomeScreen(
                                                         }
                                                         Spacer(Modifier.width(16.dp))
                                                         Column(Modifier.weight(1f)) {
-                                                            Text(song.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            Text(song.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                             Text(song.displayArtist, style = MaterialTheme.typography.bodyMedium,
                                                                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                         }
@@ -552,31 +559,228 @@ fun HomeScreen(
                         }
                     }
                 }
-                item("history-heading") {
-                    EditorialSectionHeader("Recently played", actionLabel = "See all", onAction = { openLibrary("SONGS") })
-                    if (recentlyPlayedQueue.isEmpty()) EditorialEmptyState(Icons.Default.MusicNote, "No listening history", "Your recent tracks will appear here.")
+                if (yourMixSongs.isNotEmpty() || dailyMixSongs.isNotEmpty()) item("mix_preview") {
+                    var expanded by rememberSaveable { mutableStateOf(false) }
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { expanded = !expanded }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .heightIn(min = 40.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Mix preview", style = MaterialTheme.typography.titleSmall)
+                                Text(if (yourMixSongs.isNotEmpty() && dailyMixSongs.isNotEmpty()) "Your mix and daily mix"
+                                    else if (yourMixSongs.isNotEmpty()) "Your mix" else "Daily mix",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(if (expanded) "Hide" else "Show", style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (expanded) {
+                            if (yourMixSongs.isNotEmpty()) {
+                                Text("Your mix", modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(yourMixSongs.take(6), key = { it.id }) { song ->
+                                        Column(Modifier.width(88.dp).clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                if (usesFallbackHomeMix) {
+                                                    playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Your Mix")
+                                                } else {
+                                                    playerViewModel.showAndPlaySong(song, yourMixSongs, "Your Mix")
+                                                }
+                                            }) {
+                                            EditorialAlbumArt(song.albumArtUriString, song.title,
+                                                Modifier.fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(8.dp),
+                                                placeholderIcon = R.drawable.ic_missing_artwork)
+                                            Text(song.title, modifier = Modifier.padding(top = 6.dp),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                            if (dailyMixSongs.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Daily mix", style = MaterialTheme.typography.titleSmall)
+                                        Text("Based on your listening history", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = { navController.navigateSafely(Screen.DailyMixScreen.route) }) {
+                                        Text("See all")
+                                    }
+                                }
+                                dailyMixSongs.take(4).forEach { song ->
+                                    var menu by remember(song.id) { mutableStateOf(false) }
+                                    val isCurrent = currentSong?.id == song.id
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isCurrent) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent)
+                                        .clickable { playerViewModel.playSongs(dailyMixSongs, song, "Daily Mix") }
+                                        .padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(44.dp)) {
+                                            EditorialAlbumArt(song.albumArtUriString, song.title, Modifier.fillMaxSize(),
+                                                shape = RoundedCornerShape(6.dp), placeholderIcon = R.drawable.ic_missing_artwork)
+                                            if (isCurrent && isPlaying) {
+                                                PlayingEqIcon(Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                                                    .size(width = 12.dp, height = 10.dp), color = Color.White)
+                                            }
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                            Text(song.title, style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(song.displayArtist, style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Box {
+                                            IconButton(onClick = { menu = true }) {
+                                                Icon(Icons.Default.MoreVert, stringResource(R.string.cd_player_more_options))
+                                            }
+                                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                                DropdownMenuItem(text = { Text("Open album") }, onClick = { menu = false; navController.navigateSafely(Screen.AlbumDetail.createRoute(song.albumId)) })
+                                                DropdownMenuItem(text = { Text("Open artist") }, onClick = { menu = false; navController.navigateSafely(Screen.ArtistDetail.createRoute(song.artistId)) })
+                                                song.genre?.let { genre ->
+                                                    DropdownMenuItem(text = { Text("Open genre") }, onClick = {
+                                                        menu = false
+                                                        navController.navigateSafely(Screen.GenreDetail.createRoute(java.net.URLEncoder.encode(genre, "UTF-8")))
+                                                    })
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
                 }
-                items(recentlyPlayedQueue.take(5), key = { "recent-" + it.id }) { song ->
-                    var menu by remember { mutableStateOf(false) }
-                    EditorialMediaRow(song.albumArtUriString, song.title, song.displayArtist,
-                        { playerViewModel.playSongs(recentlyPlayedQueue, song, "Recently Played") }, isPlaying = currentSong?.id == song.id) {
-                        Text(android.text.format.DateUtils.formatElapsedTime(song.duration / 1000))
-                        Box {
-                            androidx.compose.material3.IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.cd_player_more_options)) }
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem(text = { Text("Open album") }, onClick = { menu = false; navController.navigateSafely(Screen.AlbumDetail.createRoute(song.albumId)) })
-                                DropdownMenuItem(text = { Text("Open artist") }, onClick = { menu = false; navController.navigateSafely(Screen.ArtistDetail.createRoute(song.artistId)) })
+                item("recently-played") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Recently played", style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { navController.navigateSafely(Screen.RecentlyPlayed.route) }) {
+                                Text("See all")
+                            }
+                        }
+                        if (recentlyPlayedQueue.isEmpty()) {
+                            Text("Your recently played songs will appear here.",
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                recentlyPlayedQueue.take(5).forEach { song ->
+                                    val isCurrent = currentSong?.id == song.id
+                                    var menu by remember(song.id) { mutableStateOf(false) }
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isCurrent) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else Color.Transparent),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                                .clickable { playerViewModel.playSongs(recentlyPlayedQueue, song, "Recently Played") }
+                                                .padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(Modifier.size(52.dp)) {
+                                                EditorialAlbumArt(song.albumArtUriString, song.title, Modifier.fillMaxSize(),
+                                                    shape = RoundedCornerShape(6.dp), placeholderIcon = R.drawable.ic_missing_artwork)
+                                                if (isCurrent && isPlaying) {
+                                                    PlayingEqIcon(Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                                                        .size(width = 14.dp, height = 12.dp), color = Color.White)
+                                                }
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(song.title, style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Spacer(Modifier.height(2.dp))
+                                                Text(song.displayArtist, style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            if (song.duration > 0) {
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(android.text.format.DateUtils.formatElapsedTime(song.duration / 1000),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        Box {
+                                            IconButton(onClick = { menu = true }) {
+                                                Icon(Icons.Default.MoreVert, stringResource(R.string.cd_player_more_options))
+                                            }
+                                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                                DropdownMenuItem(text = { Text("Open album") }, onClick = { menu = false; navController.navigateSafely(Screen.AlbumDetail.createRoute(song.albumId)) })
+                                                DropdownMenuItem(text = { Text("Open artist") }, onClick = { menu = false; navController.navigateSafely(Screen.ArtistDetail.createRoute(song.artistId)) })
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                item("history") { TextButton(onClick = { navController.navigateSafely(Screen.RecentlyPlayed.route) }) { Text("Listening history") } }
                 item("favorites") {
-                    EditorialSectionHeader("Favorites", actionLabel = "See all", onAction = { openLibrary("LIKED") })
-                    if (favorites.isEmpty()) EditorialEmptyState(Icons.Default.MusicNote, "No favorites yet", "Songs you favorite appear here.")
-                    else LazyRow(horizontalArrangement = Arrangement.spacedBy(EditorialSpacing.medium)) {
-                        items(favorites, key = { it.id }) { song -> EditorialMediaCard(song.albumArtUriString, song.title, song.displayArtist,
-                            { playerViewModel.showAndPlaySongFromLibrary(song) }, Modifier.width(EditorialDimensions.favoriteCard)) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Favorites", style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { openLibrary("LIKED") }) { Text("See all") }
+                        }
+                        if (favorites.isEmpty()) {
+                            Text("Songs you favorite will appear here.",
+                                modifier = Modifier.padding(vertical = 12.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(favorites, key = { it.id }) { song ->
+                                    Column(
+                                        Modifier.width(136.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                            .clickable { playerViewModel.showAndPlaySongFromLibrary(song) }
+                                            .padding(8.dp)
+                                    ) {
+                                        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                                            EditorialAlbumArt(song.albumArtUriString, song.title, Modifier.fillMaxSize(),
+                                                shape = RoundedCornerShape(8.dp), placeholderIcon = R.drawable.ic_missing_artwork)
+                                            if (currentSong?.id == song.id && isPlaying) {
+                                                PlayingEqIcon(Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                                                    .size(width = 14.dp, height = 12.dp), color = Color.White)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(song.title, style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(song.displayArtist, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (navLogged || jellyLogged) item("servers") {
@@ -585,50 +789,6 @@ fun HomeScreen(
                         label = { Text(serverLabel("Navidrome", navidromeViewModel.lastSyncTime)) })
                     if (jellyLogged) AssistChip(onClick = { navController.navigateSafely(Screen.JellyfinDashboard.route) },
                         label = { Text("Jellyfin") })
-                }
-                if (yourMixSongs.isNotEmpty() || dailyMixSongs.isNotEmpty()) item("mix_preview") {
-                    var expanded by rememberSaveable { mutableStateOf(false) }
-                    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide mix preview" else "Show mix preview") }
-                    if (expanded) {
-                        if (yourMixSongs.isNotEmpty()) AlbumArtCollage(
-                            modifier = Modifier.fillMaxWidth(),
-                            songs = yourMixSongs,
-                            padding = EditorialSpacing.medium,
-                            height = EditorialDimensions.detailArt,
-                            pattern = settingsUiState.collagePattern,
-                            onSongClick = { song ->
-                                if (usesFallbackHomeMix) {
-                                    playerViewModel.showAndPlaySongFromLibrary(song, queueName = "Your Mix")
-                                } else {
-                                    playerViewModel.showAndPlaySong(song, yourMixSongs, "Your Mix")
-                                }
-                            }
-                        )
-                        if (dailyMixSongs.isNotEmpty()) DailyMixSection(
-                            songs = dailyMixSongs,
-                            onClickOpen = {
-                                navController.navigateSafely(Screen.DailyMixScreen.route)
-                            },
-                            onNavigateToAlbum = { song ->
-                                navController.navigateSafelyReplacing(
-                                    route = Screen.AlbumDetail.createRoute(song.albumId),
-                                    patternToPop = Screen.AlbumDetail.route
-                                )
-                            },
-                            onNavigateToArtist = { song ->
-                                navController.navigateSafelyReplacing(
-                                    route = Screen.ArtistDetail.createRoute(song.artistId),
-                                    patternToPop = Screen.ArtistDetail.route
-                                )
-                            },
-                            onNavigateToGenre = { song ->
-                                song.genre?.let {
-                                    navController.navigateSafely(Screen.GenreDetail.createRoute(java.net.URLEncoder.encode(it, "UTF-8")))
-                                }
-                            },
-                            playerViewModel = playerViewModel
-                        )
-                    }
                 }
                 if (homeStatsOverview != null) {
                     item(

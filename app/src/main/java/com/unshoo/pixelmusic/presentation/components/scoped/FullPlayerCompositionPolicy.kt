@@ -33,7 +33,9 @@ internal fun rememberFullPlayerCompositionPolicy(
     expansionFraction: Animatable<Float, AnimationVector1D>,
     collapsedWarmDelayMs: Long = 650L
 ): FullPlayerCompositionPolicy {
-    var keepFullPlayerComposed by remember(currentSongId) { mutableStateOf(false) }
+    // Keep the existing player tree when the track changes. Recreating it on every
+    // song also restarts artwork, marquee and dialog initialization during skips.
+    var keepFullPlayerComposed by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentSongId, currentSheetState) {
         if (currentSongId == null) {
@@ -43,7 +45,7 @@ internal fun rememberFullPlayerCompositionPolicy(
 
         if (currentSheetState == PlayerSheetState.EXPANDED) {
             keepFullPlayerComposed = true
-        } else {
+        } else if (!keepFullPlayerComposed) {
             delay(collapsedWarmDelayMs)
             keepFullPlayerComposed = true
         }

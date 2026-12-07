@@ -360,7 +360,7 @@ internal fun PixelMusicShell(
                     val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
                     val totalSheetHeightWhenContentCollapsedPx = if (showPlayerContentInitially && !shouldHideMiniPlayer) miniPlayerH else 0f
 
-                    val bottomMargin = miniPlayerBottomMargin
+                    val bottomMargin = miniPlayerBottomMargin + if (currentRoute == Screen.DailyMixScreen.route) 12.dp else 0.dp
 
                     val spacerPx = with(density) { MiniPlayerBottomSpacer.toPx() }
                     val bottomMarginPx = with(density) { bottomMargin.toPx() }

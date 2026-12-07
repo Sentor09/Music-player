@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,12 +37,20 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeExtendedFloatingActionButton
@@ -93,7 +105,6 @@ import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Album
 import com.unshoo.pixelmusic.data.offline.CloudOfflineRepository
 import com.unshoo.pixelmusic.presentation.components.CollapsibleCommonTopBar
-import com.unshoo.pixelmusic.presentation.components.ExpressiveScrollBar
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
 import com.unshoo.pixelmusic.presentation.components.SmartImage
@@ -313,10 +324,6 @@ fun AlbumDetailScreen(
                         .nestedScroll(nestedScrollConnection)
                 ) {
                     val currentTopBarHeightDp = with(density) { topBarHeight.value.toDp() }
-                    val showScrollBar =
-                        collapseFraction > 0.95f &&
-                            (lazyListState.canScrollForward || lazyListState.canScrollBackward)
-
                     LazyColumn(
                         state = lazyListState,
                         modifier = Modifier
@@ -329,17 +336,45 @@ fun AlbumDetailScreen(
                         contentPadding = PaddingValues(
                             top = minTopBarHeight + 8.dp,
                             start = 16.dp,
-                            end = if (showScrollBar) 24.dp else 16.dp,
+                            end = 16.dp,
                             bottom = fabBottomPadding + 80.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item(key = "collection_actions") {
-                            EditorialCollectionActions(songs.isNotEmpty(),
-                                onPlay = { songs.firstOrNull()?.let { playerViewModel.playSongs(songs, it, album.title) } },
-                                onShuffle = { playerViewModel.playSongsShuffled(songs, album.title) },
-                            onFavoriteTracks = { playerViewModel.likeSelectedSongs(songs) },
-                            onQueue = { playerViewModel.addSelectedToQueue(songs) })
+                            var showAlbumMenu by remember { mutableStateOf(false) }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    modifier = Modifier.weight(1f).height(48.dp),
+                                    enabled = songs.isNotEmpty(),
+                                    onClick = { songs.firstOrNull()?.let { playerViewModel.playSongs(songs, it, album.title) } }
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Play")
+                                }
+                                FilledTonalIconButton(modifier = Modifier.size(48.dp), enabled = songs.isNotEmpty(),
+                                    onClick = { playerViewModel.playSongsShuffled(songs, album.title) }) {
+                                    Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.cd_shuffle_play_album))
+                                }
+                                FilledTonalIconButton(modifier = Modifier.size(48.dp), enabled = songs.isNotEmpty(),
+                                    onClick = { playerViewModel.likeSelectedSongs(songs) }) {
+                                    Icon(Icons.Rounded.FavoriteBorder, contentDescription = "Favorite tracks")
+                                }
+                                Box {
+                                    IconButton(enabled = songs.isNotEmpty(), onClick = { showAlbumMenu = true }) {
+                                        Icon(Icons.Default.MoreVert, contentDescription = "Album options")
+                                    }
+                                    DropdownMenu(expanded = showAlbumMenu, onDismissRequest = { showAlbumMenu = false }) {
+                                        DropdownMenuItem(text = { Text("Add tracks to queue") }, onClick = {
+                                            showAlbumMenu = false
+                                            playerViewModel.addSelectedToQueue(songs)
+                                        })
+                                    }
+                                }
+                            }
                         }
                         songsByDisc.forEach { (discNumber, discSongs) ->
                             if (songsByDisc.size > 1) {
@@ -371,18 +406,6 @@ fun AlbumDetailScreen(
                                 )
                             }
                         }
-                    }
-
-                    if (showScrollBar) {
-                        ExpressiveScrollBar(
-                            listState = lazyListState,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(
-                                    top = minTopBarHeight + 12.dp,
-                                    bottom = fabBottomPadding + 80.dp
-                                )
-                        )
                     }
 
                     if (UseSharedCollapsibleTopBarProbe) {
@@ -604,7 +627,7 @@ private fun SharedAlbumTopBarProbe(
                 onState = onHeaderArtworkState,
                 modifier = Modifier.fillMaxSize()
             )
-            EditorialDetailArt(album.albumArtUriString, album.title, Modifier.fillMaxSize().statusBarsPadding().graphicsLayer { alpha = expandedContentAlpha }, artist = false)
+            Box(Modifier.fillMaxSize().background(headerOverlayBrush))
         }
 
         Box(
@@ -625,7 +648,7 @@ private fun SharedAlbumTopBarProbe(
             collapsedTitleStartPadding = 68.dp,
             expandedTitleStartPadding = 24.dp,
             collapsedTitleEndPadding = 24.dp,
-            expandedTitleEndPadding = 136.dp,
+            expandedTitleEndPadding = 24.dp,
             containerHeightRange = with(LocalDensity.current) { (112.dp + 80.dp * (fontScale - 1f).coerceAtLeast(0f)) to (56.dp + 32.dp * (fontScale - 1f).coerceAtLeast(0f)) },
             titleStyle = MaterialTheme.typography.headlineLarge.copy(
                 fontFamily = RoundedSans,
@@ -642,22 +665,6 @@ private fun SharedAlbumTopBarProbe(
             fadeSubtitleOnCollapse = false,
             syncStatusBarWithContainer = false
         )
-
-        LargeExtendedFloatingActionButton(
-            onClick = onPlayClick,
-            shape = RoundedStarShape(sides = 8, curve = 0.05, rotation = 0f),
-            modifier = Modifier
-                .align(shuffleAlignment)
-                .statusBarsPadding()
-                .padding(end = 16.dp)
-                .graphicsLayer {
-                    scaleX = expandedContentAlpha
-                    scaleY = expandedContentAlpha
-                    alpha = expandedContentAlpha
-                }
-        ) {
-            Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.cd_shuffle_play_album))
-        }
 
         if (showDownloadAction) {
             FilledIconButton(
