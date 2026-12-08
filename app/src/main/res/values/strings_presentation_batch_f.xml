@@ -42,6 +42,20 @@
     <!-- Create playlist -->
     <string name="presentation_batch_f_new_smart_playlist">New smart playlist</string>
     <string name="presentation_batch_f_new_playlist">New playlist</string>
+    <string name="playlist_editor_advanced">Advanced playlist setup</string>
+    <string name="playlist_editor_cover_photo">Cover photo</string>
+    <string name="playlist_editor_take_photo">Take photo</string>
+    <string name="playlist_editor_choose_photo">Choose from photos</string>
+    <string name="playlist_editor_automatic_cover">Automatic collage</string>
+    <string name="playlist_editor_cover_style">Cover style %1$d</string>
+    <string name="playlist_editor_description">Add description</string>
+    <string name="playlist_editor_search">Find songs</string>
+    <string name="playlist_editor_camera_unavailable">Could not open the camera.</string>
+    <string name="playlist_editor_save_failed">Could not create the playlist. Try again.</string>
+    <plurals name="playlist_editor_selected_count">
+        <item quantity="one">%d song selected</item>
+        <item quantity="other">%d songs selected</item>
+    </plurals>
     <string name="presentation_batch_f_add_songs">Add Songs</string>
     <string name="presentation_batch_f_cd_back_or_cancel">Back or Cancel</string>
     <string name="presentation_batch_f_next">Next</string>

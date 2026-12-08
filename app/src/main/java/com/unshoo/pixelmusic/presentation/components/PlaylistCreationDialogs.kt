@@ -44,13 +44,10 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -104,99 +101,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.unshoo.pixelmusic.R
 import androidx.compose.ui.text.style.TextOverflow
-
-@Composable
-fun PlaylistCreationTypeDialog(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    onManualSelected: () -> Unit,
-    onDescribeSelected: () -> Unit
-) {
-    if (!visible) return
-
-    val dialogShape = AbsoluteSmoothCornerShape(
-        cornerRadiusTL = 24.dp,
-        smoothnessAsPercentTL = 60,
-        cornerRadiusTR = 24.dp,
-        smoothnessAsPercentTR = 60,
-        cornerRadiusBL = 40.dp,
-        smoothnessAsPercentBL = 60,
-        cornerRadiusBR = 40.dp,
-        smoothnessAsPercentBR = 60
-    )
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = true)
-    ) {
-        Surface(
-            shape = dialogShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = stringResource(R.string.presentation_batch_e_create_playlist_title),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontFamily = RoundedSans,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                    Text(
-                        text = stringResource(R.string.presentation_batch_e_create_playlist_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
-                    )
-                }
-
-                CreationModeCard(
-                    title = stringResource(R.string.presentation_batch_e_creation_mode_manual),
-                    subtitle = stringResource(R.string.presentation_batch_e_creation_mode_manual_subtitle),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    },
-                    onClick = onManualSelected,
-                    enabled = true,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-
-                CreationModeCard(
-                    title = stringResource(R.string.presentation_batch_e_creation_mode_describe),
-                    subtitle = stringResource(R.string.presentation_batch_e_creation_mode_describe_subtitle),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    },
-                    onClick = onDescribeSelected,
-                    enabled = true,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-        }
-    }
-}
 
 /**
  * "Describe it" creation mode: the user types a natural-language description
@@ -358,72 +262,6 @@ fun DescribePlaylistDialog(
                         Text(text = stringResource(R.string.presentation_batch_e_describe_save))
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CreationModeCard(
-    title: String,
-    subtitle: String,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    containerColor: Color,
-    contentColor: Color
-) {
-    Card(
-        onClick = onClick,
-        enabled = enabled,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        shape = AbsoluteSmoothCornerShape(
-            cornerRadiusTL = 22.dp,
-            smoothnessAsPercentTL = 60,
-            cornerRadiusTR = 22.dp,
-            smoothnessAsPercentTR = 60,
-            cornerRadiusBL = 22.dp,
-            smoothnessAsPercentBL = 60,
-            cornerRadiusBR = 22.dp,
-            smoothnessAsPercentBR = 60
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                color = contentColor.copy(alpha = 0.16f),
-                shape = AbsoluteSmoothCornerShape(
-                    cornerRadiusTL = 12.dp,
-                    smoothnessAsPercentTL = 60,
-                    cornerRadiusTR = 18.dp,
-                    smoothnessAsPercentTR = 60,
-                    cornerRadiusBL = 18.dp,
-                    smoothnessAsPercentBL = 60,
-                    cornerRadiusBR = 12.dp,
-                    smoothnessAsPercentBR = 60
-                )
-            ) {
-                Row(modifier = Modifier.padding(10.dp)) {
-                    icon()
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor.copy(alpha = 0.8f)
-                )
             }
         }
     }

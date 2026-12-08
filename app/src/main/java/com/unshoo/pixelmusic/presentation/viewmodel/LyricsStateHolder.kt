@@ -153,7 +153,8 @@ class LyricsStateHolder @Inject constructor(
     /**
      * Reset the lyrics search state to idle.
      */
-    fun resetSearchState() {
+    fun resetSearchState(cancelPending: Boolean = false) {
+        if (cancelPending && _searchUiState.value is LyricsSearchUiState.Loading) loadingJob?.cancel()
         _searchUiState.value = LyricsSearchUiState.Idle
     }
 

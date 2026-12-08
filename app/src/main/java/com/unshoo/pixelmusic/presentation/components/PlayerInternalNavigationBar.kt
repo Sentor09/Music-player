@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 internal val NavBarContentHeight = 80.dp
 internal val NavBarCompactContentHeight = 64.dp
 internal val NavBarContentHeightFullWidth = NavBarContentHeight
+internal val FloatingNavBarBottomMargin = 24.dp
 private val MainScreenBottomGradientExtraHeight = MiniPlayerHeight + MiniPlayerBottomSpacer + 8.dp
 internal val MaxNavigationBarBottomInset = 96.dp
 

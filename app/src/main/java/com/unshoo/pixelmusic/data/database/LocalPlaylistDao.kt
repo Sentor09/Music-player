@@ -63,6 +63,12 @@ interface LocalPlaylistDao {
     }
 
     @Transaction
+    suspend fun upsertPlaylistWithSongs(entity: PlaylistEntity, songIds: List<String>) {
+        upsertPlaylist(entity)
+        replacePlaylistSongs(entity.id, songIds)
+    }
+
+    @Transaction
     suspend fun replaceAllPlaylistsTransactional(playlists: List<Pair<PlaylistEntity, List<String>>>) {
         clearAllPlaylistSongs()
         clearAllPlaylists()

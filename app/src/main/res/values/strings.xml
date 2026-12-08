@@ -284,6 +284,9 @@
     <string name="cloud_download_play_all">Play all</string>
     <string name="cloud_download_shuffle_all">Shuffle all</string>
     <string name="in_your_library">In your library</string>
+    <string name="daily_mix_page_title">Your Daily Mix</string>
+    <string name="daily_mix_refresh">Refresh mix</string>
+    <string name="daily_mix_refresh_failed">Couldn’t refresh Daily Mix. Try again.</string>
     <string name="refreshing_daily_mix">Refreshing mix</string>
     <string name="widget_playback_action">%1$s, %2$s</string>
 </resources>

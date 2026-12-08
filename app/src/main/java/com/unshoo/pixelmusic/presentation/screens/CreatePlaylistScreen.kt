@@ -203,9 +203,13 @@ private enum class PlaylistCreationMode {
 }
 
 @Composable
-fun CreatePlaylistDialog(
+internal fun CreatePlaylistDialog(
     visible: Boolean,
+    saving: Boolean,
+    playerViewModel: PlayerViewModel,
     onDismiss: () -> Unit,
+    onDescribe: () -> Unit,
+    onCreateFromEditor: (NewPlaylistDraft) -> Unit,
     onCreate: (String, String?, Int?, String?, List<String>, Float, Float, Float, String?, Float?, Float?, Float?, Float?, String?) -> Unit
 ) {
     val transitionState = remember { MutableTransitionState(false) }
@@ -213,7 +217,7 @@ fun CreatePlaylistDialog(
 
     if (transitionState.currentState || transitionState.targetState) {
         Dialog(
-            onDismissRequest = onDismiss,
+            onDismissRequest = { if (!saving) onDismiss() },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false
@@ -225,10 +229,19 @@ fun CreatePlaylistDialog(
                 exit = slideOutVertically(targetOffsetY = { it / 6 }) + fadeOut(animationSpec = tween(200)),
                 label = "create_playlist_dialog"
             ) {
-                CreatePlaylistContent(
-                    onDismiss = onDismiss,
-                    onCreate = onCreate
-                )
+                var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                if (advanced) {
+                    CreatePlaylistContent(onDismiss = onDismiss, onCreate = onCreate)
+                } else {
+                    NewPlaylistEditor(
+                        playerViewModel = playerViewModel,
+                        saving = saving,
+                        onDismiss = onDismiss,
+                        onDescribe = onDescribe,
+                        onAdvanced = { advanced = true },
+                        onSave = onCreateFromEditor,
+                    )
+                }
             }
         }
     }

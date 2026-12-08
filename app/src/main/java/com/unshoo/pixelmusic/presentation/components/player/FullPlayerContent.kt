@@ -217,6 +217,8 @@ fun FullPlayerContent(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onCollapse: () -> Unit,
+    showQueuePreview: Boolean = false,
+    onQueuePreviewChange: (Boolean) -> Unit = {},
     onShowQueueClicked: () -> Unit,
     onEqualizer: () -> Unit,
     onQueueDragStart: () -> Unit,
@@ -235,8 +237,8 @@ fun FullPlayerContent(
 
     val song = currentSong ?: retainedSong ?: return
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
-    var showQueuePreview by rememberSaveable { mutableStateOf(false) }
     var showLyricsSheet by remember { mutableStateOf(false) }
+    var lyricsImmersive by remember { mutableStateOf(false) }
     var showArtistPicker by rememberSaveable { mutableStateOf(false) }
     var showSaveBookmarkDialog by rememberSaveable { mutableStateOf(false) }
     
@@ -320,13 +322,23 @@ fun FullPlayerContent(
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
 
+    val closeLyrics = {
+        showLyricsSheet = false
+        playerViewModel.resetLyricsSearchState(cancelPending = !isLandscape)
+    }
     val onLyricsClick = {
         val lyrics = lyricsProvider()
-        if (lyrics?.synced.isNullOrEmpty() && lyrics?.plain.isNullOrEmpty()) {
+        if (!isLandscape) {
+            if (showLyricsSheet) closeLyrics() else showLyricsSheet = true
+        } else if (lyrics?.synced.isNullOrEmpty() && lyrics?.plain.isNullOrEmpty()) {
             showFetchLyricsDialog = true
         } else {
             showLyricsSheet = true
         }
+    }
+
+    LaunchedEffect(song.id) {
+        if (showLyricsSheet && !isLandscape) playerViewModel.resetLyricsSearchState(cancelPending = true)
     }
 
     if (showFetchLyricsDialog) {
@@ -602,6 +614,113 @@ fun FullPlayerContent(
     }
 
     val themePreference by playerViewModel.playerThemePreference.collectAsStateWithLifecycle()
+    val lyricsContent: @Composable (Boolean) -> Unit = { inPlayer ->
+        LyricsSheet(
+            albumColors = themePreference == com.unshoo.pixelmusic.data.preferences.ThemePreference.ALBUM_ART,
+            stablePlayerStateFlow = playerViewModel.stablePlayerState,
+            playbackPositionFlow = playerViewModel.currentPlaybackPosition,
+            lyricsSearchUiState = lyricsSearchUiState,
+            resetLyricsForCurrentSong = {
+                if (!inPlayer) closeLyrics()
+                playerViewModel.resetLyricsForCurrentSong()
+            },
+            onSearchLyrics = { forcePick -> playerViewModel.fetchLyricsForCurrentSong(forcePick) },
+            onPickResult = { playerViewModel.acceptLyricsSearchResultForCurrentSong(it) },
+            onManualSearch = { title, artist -> playerViewModel.searchLyricsManually(title, artist) },
+            onImportLyrics = { filePickerLauncher.launch(LyricsImportSecurity.pickerMimeTypes()) },
+            onDismissLyricsSearch = { playerViewModel.resetLyricsSearchState(cancelPending = inPlayer) },
+            lyricsSyncOffset = lyricsSyncOffset,
+            onLyricsSyncOffsetChange = { currentSong?.id?.let { songId -> playerViewModel.setLyricsSyncOffset(songId, it) } },
+            lyricsTextStyle = if (inPlayer) MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                else MaterialTheme.typography.titleLarge,
+            colorScheme = LocalMaterialTheme.current,
+            onBackClick = closeLyrics,
+            onSaveLyricsToFile = playerViewModel::saveLyricsToFile,
+            onSeekTo = { playerViewModel.seekTo(it) },
+            onPlayPause = { playerViewModel.playPause() },
+            onNext = onNext,
+            onPrev = onPrevious,
+            immersiveLyricsEnabled = immersiveLyricsEnabled,
+            immersiveLyricsTimeout = immersiveLyricsTimeout,
+            isImmersiveTemporarilyDisabled = isImmersiveTemporarilyDisabled,
+            onSetImmersiveTemporarilyDisabled = { playerViewModel.setImmersiveTemporarilyDisabled(it) },
+            onImmersiveModeChange = { if (inPlayer) lyricsImmersive = it },
+            isShuffleEnabled = isShuffleEnabled,
+            repeatMode = repeatMode,
+            isFavoriteProvider = isFavoriteProvider,
+            onShuffleToggle = onShuffleToggle,
+            onRepeatToggle = onRepeatToggle,
+            onFavoriteToggle = onFavoriteToggle,
+            playerHeader = if (inPlayer) { onOptions, modeLabel, toggleMode ->
+                val useAlbumColors = themePreference == com.unshoo.pixelmusic.data.preferences.ThemePreference.ALBUM_ART
+                PlayerCompactTrackHeader(
+                    song = song,
+                    favorite = isFavoriteProvider(),
+                    seed = if (useAlbumColors) LocalMaterialTheme.current.primary else MaterialTheme.colorScheme.primary,
+                    onFavorite = onFavoriteToggle,
+                    onAlbum = { playerViewModel.triggerAlbumNavigationFromPlayer(song.albumId) },
+                    onBookmark = { showSaveBookmarkDialog = true },
+                    onManageQueue = onShowQueueClicked,
+                    artworkAnchor = null,
+                    topPadding = if (LocalConfiguration.current.screenHeightDp < 700) 12.dp else 32.dp,
+                    onLyricsOptions = onOptions,
+                    lyricsModeLabel = modeLabel,
+                    onToggleLyricsMode = toggleMode,
+                )
+            } else null,
+        )
+    }
+    val queueContent: @Composable (Modifier?) -> Unit = { artworkAnchor ->
+        val history by playerViewModel.queueHistory.collectAsStateWithLifecycle()
+        val showHistory by playerViewModel.showQueueHistory.collectAsStateWithLifecycle(initialValue = true)
+        val autoPlay by playerViewModel.queueAutoPlay.collectAsStateWithLifecycle()
+        val continuation by playerViewModel.queueContinuation.collectAsStateWithLifecycle(initialValue = emptyList())
+        val dismissQueue = { onQueuePreviewChange(false) }
+        val stableState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+        val queueSeed = if (themePreference == com.unshoo.pixelmusic.data.preferences.ThemePreference.ALBUM_ART) {
+            LocalMaterialTheme.current.primary
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
+        HeroQueueSheet(
+            song = song,
+            queue = currentPlaybackQueue,
+            currentIndex = currentQueueIndex,
+            history = history.takeIf { showHistory }.orEmpty(),
+            continuation = continuation,
+            seed = queueSeed,
+            playing = isPlayingProvider() || (stableState.isBuffering && playWhenReadyProvider()),
+            buffering = stableState.isBuffering,
+            favorite = isFavoriteProvider(),
+            shuffle = isShuffleEnabledProvider(),
+            shufflePending = shuffleTransitionInProgress,
+            repeatMode = repeatModeProvider(),
+            autoPlay = autoPlay,
+            position = currentPositionProvider,
+            duration = totalDurationValue,
+            onPlay = onPlayPause,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onSeek = onSeek,
+            onFavorite = onFavoriteToggle,
+            onShuffle = onShuffleToggle,
+            onRepeat = onRepeatToggle,
+            onAutoPlay = playerViewModel::toggleQueueAutoPlay,
+            onClearHistory = playerViewModel::clearQueueHistory,
+            onClearQueue = playerViewModel::clearUpcomingQueue,
+            onQueueTrack = onAlbumSongSelected,
+            onHistoryTrack = playerViewModel::playFromQueueHistory,
+            onContinuationTrack = playerViewModel::playContinuationTrack,
+            onReorder = playerViewModel::reorderUpcomingQueueItem,
+            onLyrics = { dismissQueue(); onLyricsClick() },
+            onOutput = { openQueueAudioOutput(context) },
+            onAlbum = { dismissQueue(); playerViewModel.triggerAlbumNavigationFromPlayer(song.albumId) },
+            onBookmark = { dismissQueue(); showSaveBookmarkDialog = true },
+            onManageQueue = { dismissQueue(); onShowQueueClicked() },
+            dismiss = dismissQueue,
+            artworkAnchor = artworkAnchor,
+        )
+    }
     if (!isLandscape) {
         val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
         val buffering = stablePlayerState.isBuffering
@@ -625,7 +744,19 @@ fun FullPlayerContent(
             onRepeat = onRepeatToggle, onArtist = onSongMetadataArtistClick,
             onAlbum = { playerViewModel.triggerAlbumNavigationFromPlayer(song.albumId) },
             sheetOpen = showQueuePreview || showLyricsSheet,
-            onQueue = { showQueuePreview = true }, onLyrics = onLyricsClick,
+            queueOpen = showQueuePreview,
+            queueContent = queueContent,
+            lyricsContent = if (showLyricsSheet && !showQueuePreview) ({ lyricsContent(true) }) else null,
+            lyricsImmersive = showLyricsSheet && !showQueuePreview && lyricsImmersive,
+            onQueue = {
+                if (showLyricsSheet) closeLyrics()
+                onQueuePreviewChange(!showQueuePreview)
+            },
+            onLyrics = {
+                onQueuePreviewChange(false)
+                onLyricsClick()
+            },
+            onOutput = { openQueueAudioOutput(context) },
             onBookmark = { showSaveBookmarkDialog = true }, onManageQueue = onShowQueueClicked,
             onEqualizer = onEqualizer,
             audioInfo = if (showPlayerFileInfo && playbackAudioMetadata.mediaId == song.id)
@@ -785,8 +916,7 @@ fun FullPlayerContent(
                                     .clip(CircleShape)
                                     .background(playerOnAccentColor.copy(alpha = 0.7f))
                                     .clickable {
-                                        showSongInfoBottomSheet = true
-                                        onShowQueueClicked()
+                                        onQueuePreviewChange(true)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -824,52 +954,12 @@ fun FullPlayerContent(
 
         }
     }
-    if (showQueuePreview) HeroQueueSheet(currentPlaybackQueue, currentQueueIndex) { showQueuePreview = false }
-    if (showLyricsSheet) androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = {
-            showLyricsSheet = false
-            playerViewModel.resetLyricsSearchState()
-        },
+    if (isLandscape && showQueuePreview) queueContent(null)
+    if (isLandscape && showLyricsSheet) androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = closeLyrics,
         sheetState = rememberModalSheetState(skipPartiallyExpanded = false)
     ) {
-        LyricsSheet(
-            albumColors = themePreference == com.unshoo.pixelmusic.data.preferences.ThemePreference.ALBUM_ART,
-            embedSearchPrompt = !isLandscape,
-            stablePlayerStateFlow = playerViewModel.stablePlayerState,
-            playbackPositionFlow = playerViewModel.currentPlaybackPosition,
-            lyricsSearchUiState = lyricsSearchUiState,
-            resetLyricsForCurrentSong = {
-                showLyricsSheet = false
-                playerViewModel.resetLyricsForCurrentSong()
-            },
-            onSearchLyrics = { forcePick -> playerViewModel.fetchLyricsForCurrentSong(forcePick) },
-            onPickResult = { playerViewModel.acceptLyricsSearchResultForCurrentSong(it) },
-            onManualSearch = { title, artist -> playerViewModel.searchLyricsManually(title, artist) },
-            onImportLyrics = { filePickerLauncher.launch(com.unshoo.pixelmusic.utils.LyricsImportSecurity.pickerMimeTypes()) },
-            onDismissLyricsSearch = { playerViewModel.resetLyricsSearchState() },
-            lyricsSyncOffset = lyricsSyncOffset,
-            onLyricsSyncOffsetChange = { currentSong?.id?.let { songId -> playerViewModel.setLyricsSyncOffset(songId, it) } },
-            lyricsTextStyle = MaterialTheme.typography.titleLarge,
-            colorScheme = LocalMaterialTheme.current,
-            onBackClick = { showLyricsSheet = false },
-            onSaveLyricsToFile = playerViewModel::saveLyricsToFile,
-            onSeekTo = { playerViewModel.seekTo(it) },
-            onPlayPause = {
-                playerViewModel.playPause()
-            },
-            onNext = onNext,
-            onPrev = onPrevious,
-            immersiveLyricsEnabled = immersiveLyricsEnabled,
-            immersiveLyricsTimeout = immersiveLyricsTimeout,
-            isImmersiveTemporarilyDisabled = isImmersiveTemporarilyDisabled,
-            onSetImmersiveTemporarilyDisabled = { playerViewModel.setImmersiveTemporarilyDisabled(it) },
-            isShuffleEnabled = isShuffleEnabled,
-            repeatMode = repeatMode,
-            isFavoriteProvider = isFavoriteProvider,
-            onShuffleToggle = onShuffleToggle,
-            onRepeatToggle = onRepeatToggle,
-            onFavoriteToggle = onFavoriteToggle
-        )
+        lyricsContent(false)
     }
 
     val artistPickerSheetState = rememberModalSheetState(skipPartiallyExpanded = true)

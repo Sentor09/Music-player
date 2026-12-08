@@ -3,8 +3,6 @@
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -114,28 +112,8 @@ internal class SheetVerticalDragGestureHandler(
                 }
                 onExpandSheetState()
             } else {
-                val dynamicDamping = collapseSpringDampingForFraction(currentFraction)
-                launch {
-                    val initialSquash = collapseInitialSquashForFraction(currentFraction)
-                    visualOvershootScaleY.snapTo(initialSquash)
-                    visualOvershootScaleY.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessVeryLow
-                        )
-                    )
-                }
-                launch {
-                    onAnimateSheet(
-                        false,
-                        spring(
-                            dampingRatio = dynamicDamping,
-                            stiffness = Spring.StiffnessLow
-                        ),
-                        verticalVelocity
-                    )
-                }
+                visualOvershootScaleY.snapTo(1f)
+                launch { onAnimateSheet(false, null, verticalVelocity) }
                 onCollapseSheetState()
             }
         }

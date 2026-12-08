@@ -76,6 +76,7 @@ fun PlaylistCover(
         val s = playlist.coverShapeDetail3 ?: 1f
         Modifier.graphicsLayer(scaleX = s, scaleY = s)
     } else Modifier
+    val preset = PlaylistCoverPreset.fromKey(playlist.coverPreset)
 
     Box(
         modifier = modifier
@@ -108,6 +109,8 @@ fun PlaylistCover(
                     modifier = Modifier.size(size / 2).then(iconMod)
                 )
             }
+        } else if (preset != null) {
+            PlaylistPresetArtwork(preset, playlist.name, Modifier.fillMaxSize(), showTitle = size >= 112.dp)
         } else {
             PlaylistArtCollage(
                 songs = playlistSongs,

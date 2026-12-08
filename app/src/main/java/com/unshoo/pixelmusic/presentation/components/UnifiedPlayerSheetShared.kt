@@ -38,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -75,6 +77,7 @@ internal fun MiniPlayerContentInternal(
     modifier: Modifier = Modifier,
     canScroll: Boolean = true
 ) {
+    val morph = LocalArtworkMorph.current
     val hapticFeedback = LocalHapticFeedback.current
     val controlsEnabled = !isOutputConnecting && !isPreparingPlayback
 
@@ -99,6 +102,8 @@ internal fun MiniPlayerContentInternal(
                     shape = CircleShape,
                     targetSize = Size(150, 150),
                     modifier = Modifier.size(44.dp)
+                        .onGloballyPositioned { morph?.recordMini(it) }
+                        .graphicsLayer { if (morph?.isActive() == true) alpha = 0f }
                 )
             }
             if (isOutputConnecting) {

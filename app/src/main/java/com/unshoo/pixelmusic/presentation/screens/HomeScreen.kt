@@ -122,6 +122,8 @@ import com.unshoo.pixelmusic.presentation.viewmodel.PlayerViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.SettingsViewModel
 import com.unshoo.pixelmusic.presentation.viewmodel.StatsViewModel
 import com.unshoo.pixelmusic.ui.theme.ExpTitleTypography
+import com.unshoo.pixelmusic.ui.theme.LocalPixelPlayerDarkTheme
+import com.unshoo.pixelmusic.ui.theme.PixelPlayerStatusBarStyle
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
@@ -804,6 +806,7 @@ fun HomeScreen(
                 }
             }
         }
+        HomeStatusBarScrim(Modifier.align(Alignment.TopCenter))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -843,6 +846,26 @@ fun HomeScreen(
         }
     }
 
+}
+
+@Composable
+private fun HomeStatusBarScrim(modifier: Modifier = Modifier) {
+    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val darkTheme = LocalPixelPlayerDarkTheme.current
+    val tint = if (darkTheme) Color.Black else Color.White
+    PixelPlayerStatusBarStyle(color = tint, useDarkIcons = !darkTheme)
+    if (statusInset > 0.dp) {
+        val fadeHeight = statusInset + 46.dp
+        Box(
+            modifier.fillMaxWidth().height(fadeHeight).background(
+                Brush.verticalGradient(
+                    0f to tint.copy(alpha = .92f),
+                    (statusInset / fadeHeight) to tint.copy(alpha = .54f),
+                    1f to tint.copy(alpha = 0f),
+                ),
+            ),
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

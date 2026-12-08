@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import com.unshoo.pixelmusic.presentation.navigation.LocalPlayerReducedMotion
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -62,49 +67,35 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
     currentPositionProvider: () -> Long,
     isFavorite: Boolean,
     shouldRenderFullPlayer: Boolean = true,
+    showQueuePreview: Boolean,
+    onQueuePreviewChange: (Boolean) -> Unit,
     onShowQueueClicked: () -> Unit,
     onEqualizer: () -> Unit,
     onQueueDragStart: () -> Unit,
     onQueueDrag: (Float) -> Unit,
     onQueueRelease: (Float, Float) -> Unit
 ) {
+    val reducedMotion = LocalPlayerReducedMotion.current
+    val portrait = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+    val morph = remember(playerContentExpansionFraction, fullPlayerVisualState, reducedMotion, portrait) {
+        ArtworkMorphState(playerContentExpansionFraction, fullPlayerVisualState, portrait && !reducedMotion)
+    }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { morph.root = it }) {
+    CompositionLocalProvider(LocalArtworkMorph provides morph) {
     currentSong?.let { currentSongNonNull ->
-        miniPlayerScheme?.let { readyScheme ->
-            CompositionLocalProvider(
-                LocalMaterialTheme provides readyScheme
-            ) {
-                val miniPlayerZIndex by remember {
-                    derivedStateOf {
-                        if (playerContentExpansionFraction.value < 0.5f) 1f else 0f
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(MiniPlayerHeight)
-                        .graphicsLayer {
-                            alpha = (1f - playerContentExpansionFraction.value * 2f)
-                                .coerceIn(0f, 1f)
-                        }
-                        .zIndex(miniPlayerZIndex)
-                ) {
-                    val isMiniPlayerVisible by remember {
-                        derivedStateOf { playerContentExpansionFraction.value < 0.01f }
-                    }
-                    MiniPlayerContentInternal(
-                        song = currentSongNonNull,
-                        isPlaying = infrequentPlayerState.isPlaying,
-                        isOutputConnecting = isOutputConnecting,
-                        isPreparingPlayback = isPreparingPlayback,
-                        onPlayPause = { playerViewModel.playPause() },
-                        onPrevious = { playerViewModel.previousSong() },
-                        onNext = { playerViewModel.nextSong() },
-                        canScroll = isMiniPlayerVisible && infrequentPlayerState.isPlaying,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
+        // The shell owns the only visible collapsed mini-player. Keep just a
+        // measured, non-interactive anchor here for the artwork morph.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .height(MiniPlayerHeight)
+                .padding(start = 20.dp)
+        ) {
+            Box(
+                Modifier.align(Alignment.CenterStart)
+                    .size(48.dp)
+                    .onGloballyPositioned { morph.recordMini(it) }
+            )
         }
 
         if (shouldRenderFullPlayer) {
@@ -216,6 +207,8 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         onNext = onNext,
                         onPrevious = onPrevious,
                         onCollapse = onCollapse,
+                        showQueuePreview = showQueuePreview,
+                        onQueuePreviewChange = onQueuePreviewChange,
                         onShowQueueClicked = onShowQueueClicked,
                         onEqualizer = onEqualizer,
                         onQueueDragStart = onQueueDragStart,
@@ -228,6 +221,9 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                 }
             }
         }
+    }
+    currentSong?.let { ArtworkMorphOverlay(morph, it) }
+    }
     }
 }
 

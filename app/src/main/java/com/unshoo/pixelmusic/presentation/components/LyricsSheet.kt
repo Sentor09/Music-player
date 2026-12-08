@@ -68,7 +68,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -80,7 +83,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.core.Animatable
@@ -88,7 +91,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.consumePositionChange
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
@@ -266,13 +268,16 @@ fun LyricsSheet(
     highlightOffsetDp: Dp = 32.dp,
     autoscrollAnimationSpec: AnimationSpec<Float>? = null,
     albumColors: Boolean = true,
-    embedSearchPrompt: Boolean = false
+    playerHeader: (@Composable (onOptions: () -> Unit, modeLabel: String?, toggleMode: (() -> Unit)?) -> Unit)? = null,
+    onImmersiveModeChange: (Boolean) -> Unit = {},
 ) {
-    var backProgress by remember { mutableFloatStateOf(1f) }
+    val inPlayer = playerHeader != null
+    var backProgress by remember { mutableFloatStateOf(if (inPlayer) 0f else 1f) }
 
     val backProgressProvider = rememberUpdatedState(backProgress)
 
     LaunchedEffect(Unit) {
+        if (inPlayer) return@LaunchedEffect
         val anim = Animatable(1f)
         anim.animateTo(
             targetValue = 0f,
@@ -294,7 +299,7 @@ fun LyricsSheet(
     val backgroundColor = sheetColors.controlContainer
     val onBackgroundColor = sheetColors.controlContent
     val containerColor = if (albumColors) sheetColors.container else MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor = if (albumColors) sheetColors.content else MaterialTheme.colorScheme.onSurface
+    val contentColor = if (inPlayer) Color.White else if (albumColors) sheetColors.content else MaterialTheme.colorScheme.onSurface
     val accentColor = sheetColors.accent
     val onAccentColor = sheetColors.accentContent
     val playPauseColor = sheetColors.playPauseContainer
@@ -474,13 +479,23 @@ fun LyricsSheet(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    LaunchedEffect(immersiveLyricsEnabled, lastInteractionTime, showSyncedLyrics, isImmersiveTemporarilyDisabled) {
-        if (immersiveLyricsEnabled && showSyncedLyrics == true && !isImmersiveTemporarilyDisabled) {
+    val canEnterImmersive = immersiveLyricsEnabled && showSyncedLyrics == true &&
+        !isImmersiveTemporarilyDisabled && (!inPlayer || isPlaying)
+    LaunchedEffect(canEnterImmersive, lastInteractionTime, immersiveLyricsTimeout) {
+        if (canEnterImmersive) {
             delay(immersiveLyricsTimeout)
             immersiveMode = true
         } else {
             immersiveMode = false
         }
+    }
+
+    val reportImmersiveMode by rememberUpdatedState(onImmersiveModeChange)
+    LaunchedEffect(immersiveMode) {
+        reportImmersiveMode(immersiveMode)
+    }
+    DisposableEffect(Unit) {
+        onDispose { reportImmersiveMode(false) }
     }
 
     val fontScale by animateFloatAsState(
@@ -500,11 +515,12 @@ fun LyricsSheet(
     }
 
     LaunchedEffect(currentSong, lyrics, isLoadingLyrics) {
-        if (currentSong != null && lyrics == null && !isLoadingLyrics) {
-            if (!wasResetTriggered) {
+        val hasLyrics = !lyrics?.synced.isNullOrEmpty() || !lyrics?.plain.isNullOrEmpty()
+        if (currentSong != null && !hasLyrics && !isLoadingLyrics) {
+            if (!wasResetTriggered || inPlayer) {
                 showFetchLyricsDialog = true
             }
-        } else if (lyrics != null || isLoadingLyrics) {
+        } else if (hasLyrics || isLoadingLyrics) {
             showFetchLyricsDialog = false
             wasResetTriggered = false
         }
@@ -512,7 +528,7 @@ fun LyricsSheet(
 
     val lyricsSeed = if (currentSong?.albumArtUriString.isNullOrBlank()) com.unshoo.pixelmusic.ui.theme.EditorialColors.fallbackSeed else colorScheme.primary
     val gradientTop = androidx.compose.ui.graphics.lerp(containerColor, lyricsSeed, .06f)
-    val lyricHighlightColor = preferredContrastColor(
+    val lyricHighlightColor = if (inPlayer) contentColor else preferredContrastColor(
         if (albumColors) gradientTop else containerColor, sheetColors.lyricHighlight, contentColor
     )
     val backdrop: @Composable (Modifier) -> Unit = { area ->
@@ -520,15 +536,13 @@ fun LyricsSheet(
         else Box(area.background(containerColor))
     }
 
-    if (showFetchLyricsDialog) {
+    val searchPrompt: @Composable () -> Unit = {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = MaterialTheme.typography,
             shapes = MaterialTheme.shapes
         ) {
-            Box(if (embedSearchPrompt) Modifier.fillMaxSize() else Modifier, contentAlignment = Alignment.Center) {
-                if (embedSearchPrompt) backdrop(Modifier.matchParentSize())
-                FetchLyricsDialog(
+            FetchLyricsDialog(
                 uiState = lyricsSearchUiState,
                 currentSong = currentSong,
                 onConfirm = onSearchLyrics,
@@ -537,17 +551,16 @@ fun LyricsSheet(
                 onDismiss = {
                     showFetchLyricsDialog = false
                     onDismissLyricsSearch()
-                    if (lyrics == null && !isLoadingLyrics) {
+                    if (showSyncedLyrics == null && !isLoadingLyrics) {
                         onBackClick()
                     }
                 },
                 onImport = onImportLyrics,
-                embedded = embedSearchPrompt
-                )
-            }
+                embedded = inPlayer,
+            )
         }
-        if (embedSearchPrompt) return
     }
+    if (showFetchLyricsDialog && !inPlayer) searchPrompt()
 
     if (showSaveLyricsDialog && lyrics != null && currentSong != null) {
         val hasSynced = !lyrics?.synced.isNullOrEmpty()
@@ -614,9 +627,10 @@ fun LyricsSheet(
                 scaleY = scale
                 translationY = lerp(0f, size.height * 0.08f, p)
             }
-            .clip(RoundedCornerShape(32.dp))
-            .pointerInput(Unit) {
-                detectDragGestures(
+            .then(if (inPlayer) Modifier else Modifier.clip(RoundedCornerShape(32.dp)))
+            .pointerInput(inPlayer, showFetchLyricsDialog) {
+                if (inPlayer && showFetchLyricsDialog) return@pointerInput
+                detectHorizontalDragGestures(
                     onDragStart = {
                         isSwipeActive = true
                         hasTriggeredAction = false
@@ -647,12 +661,11 @@ fun LyricsSheet(
                             swipeProgress.animateTo(0f, tween(200))
                         }
                     },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
+                    onHorizontalDrag = { _, dragAmount ->
                         resetImmersiveTimer()
                         
                         if (!hasTriggeredAction) {
-                            dragOffset += dragAmount.x
+                            dragOffset += dragAmount
                             val progress = (abs(dragOffset) / swipeThresholdPx).coerceIn(0f, 1f)
                             
                             coroutineScope.launch {
@@ -662,11 +675,12 @@ fun LyricsSheet(
                     }
                 )
             },
-        containerColor = containerColor,
+        containerColor = if (inPlayer) Color.Transparent else containerColor,
         contentColor = contentColor,
+        contentWindowInsets = if (inPlayer) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
     ) { paddingValues ->
         Box(modifier = Modifier.fillMaxSize()) {
-            backdrop(Modifier.matchParentSize())
+            if (!inPlayer) backdrop(Modifier.matchParentSize())
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -678,7 +692,7 @@ fun LyricsSheet(
                     resetImmersiveTimer()
                 }
         ) {
-            lyrics?.let { loaded ->
+            if (!inPlayer) lyrics?.let { loaded ->
                 Text(if (loaded.areFromRemote) "Online lyrics" else "Local lyrics",
                     modifier = Modifier.padding(horizontal = com.unshoo.pixelmusic.ui.theme.EditorialSpacing.screen),
                     style = MaterialTheme.typography.labelMedium)
@@ -694,13 +708,26 @@ fun LyricsSheet(
             )
             val staticListState = rememberLazyListState()
 
+            if (playerHeader != null) {
+                val canSwitchLyricsMode = hasSyncedLyrics && !lyrics?.plain.isNullOrEmpty()
+                val modeLabel = if (canSwitchLyricsMode) stringResource(
+                    if (showSyncedLyrics == true) R.string.presentation_batch_g_lyrics_mode_static
+                    else R.string.presentation_batch_g_lyrics_mode_synced
+                ) else null
+                playerHeader(
+                    { showMoreSheet = true },
+                    modeLabel,
+                    if (canSwitchLyricsMode) ({ showSyncedLyrics = showSyncedLyrics != true }) else null,
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .align(Alignment.Start)
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                AnimatedContent(
+                if (!inPlayer) AnimatedContent(
                     targetState = currentSong,
                     transitionSpec = {
                         (fadeIn(animationSpec = tween(300)) + 
@@ -732,11 +759,16 @@ fun LyricsSheet(
                     )
                 }
 
-                when (showSyncedLyrics) {
+                if (inPlayer && showFetchLyricsDialog) {
+                    Box(Modifier.fillMaxSize().padding(top = 16.dp), contentAlignment = Alignment.Center) {
+                        searchPrompt()
+                    }
+                } else when (showSyncedLyrics) {
                     null -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 110.dp, bottom = 24.dp, start = 24.dp, end = 24.dp)
+                            contentPadding = if (inPlayer) PaddingValues(0.dp)
+                                else PaddingValues(top = 110.dp, bottom = 24.dp, start = 24.dp, end = 24.dp)
                         ) {
                             item(key = "loader_or_empty") {
                                 Box(
@@ -766,8 +798,10 @@ fun LyricsSheet(
                             SyncedLyricsList(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 24.dp),
-                                contentPadding = PaddingValues(top = 130.dp, bottom = 100.dp),
+                                    .padding(horizontal = if (inPlayer) 0.dp else 24.dp)
+                                    .then(if (inPlayer) Modifier.lyricEdgeFade() else Modifier),
+                                contentPadding = if (inPlayer) PaddingValues(top = 48.dp, bottom = 24.dp)
+                                    else PaddingValues(top = 130.dp, bottom = 100.dp),
                                 lines = syncedLines,
                                 listState = syncedListState,
                                 playbackPositionFlow = playbackPositionFlow,
@@ -776,7 +810,8 @@ fun LyricsSheet(
                                 lyricsSyncOffset = lyricsSyncOffset,
                                 positionOverrideMs = previewSeekPositionMs,
                                 accentColor = lyricHighlightColor,
-                                textStyle = scaledTextStyle,
+                                inactiveLineColor = if (inPlayer) contentColor.copy(alpha = .55f) else Color.Unspecified,
+                                textStyle = scaledTextStyle.takeIf { inPlayer },
                                 onLineClick = { syncedLine -> 
                                     onSeekTo(
                                         resolveSeekPositionMs(
@@ -788,6 +823,7 @@ fun LyricsSheet(
                                 },
                                 highlightZoneFraction = highlightZoneFraction,
                                 highlightOffsetDp = highlightOffsetDp,
+                                activeLineTopAnchor = if (inPlayer) 76.dp else null,
                                 autoscrollAnimationSpec = resolvedAutoscrollSpec,
                                 useAnimatedLyrics = useAnimatedLyrics && !LocalPlayerReducedMotion.current,
                                 animatedLyricsBlurEnabled = animatedLyricsBlurEnabled,
@@ -818,9 +854,10 @@ fun LyricsSheet(
                     false -> {
                         lyrics?.plain?.let { plain ->
                             LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize()
+                                    .then(if (inPlayer) Modifier.lyricEdgeFade() else Modifier),
                                 state = staticListState,
-                                contentPadding = PaddingValues(
+                                contentPadding = if (inPlayer) PaddingValues(top = 48.dp, bottom = 24.dp) else PaddingValues(
                                     start = 24.dp,
                                     end = 24.dp,
                                     top = 130.dp,
@@ -833,20 +870,20 @@ fun LyricsSheet(
                                 ) { _, line ->
                                     PlainLyricsLine(
                                         line = line,
-                                        style = MaterialTheme.typography.bodyLarge.let { it.copy(lineHeight = it.fontSize * 1.6f) },
-                                        lyricsAlignment = savedAlignment ?: "center",
+                                        style = if (inPlayer) scaledTextStyle else MaterialTheme.typography.bodyLarge.let { it.copy(lineHeight = it.fontSize * 1.6f) },
+                                        lyricsAlignment = savedAlignment ?: if (inPlayer) "left" else "center",
                                         showTranslation = if (hasTranslatedLyrics) showLyricsTranslation else true,
                                         showRomanization = if (hasRomanizedLyrics) showLyricsRomanization else true,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Spacer(modifier = Modifier.height(if (inPlayer) 24.dp else 16.dp))
                                 }
                             }
                         }
                     }
                 }
                 
-                Box(
+                if (!inPlayer) Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(130.dp)
@@ -858,7 +895,7 @@ fun LyricsSheet(
                         )
                 )
 
-                Box(
+                if (!inPlayer) Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(80.dp)
@@ -872,14 +909,14 @@ fun LyricsSheet(
             }
 
             AnimatedVisibility(
-                visible = !immersiveMode,
+                visible = !immersiveMode && (!inPlayer || (showSyncedLyrics == true && showSyncControls)),
                 enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                 exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(containerColor)
+                        .background(if (inPlayer) Color.Transparent else containerColor)
                         .padding(bottom = paddingValues.calculateBottomPadding() + 10.dp, end = 16.dp, start = 16.dp)
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
@@ -910,84 +947,86 @@ fun LyricsSheet(
                     )
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 0.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val playPauseCornerRadius by animateDpAsState(
-                        targetValue = if (isPlaying) 18.dp else 50.dp,
-                        animationSpec = spring(stiffness = Spring.StiffnessLow),
-                        label = "playPauseShape"
-                    )
-
-                    Box(
+                if (!inPlayer) {
+                    Row(
                         modifier = Modifier
-                            .size(78.dp)
-                            .clip(RoundedCornerShape(playPauseCornerRadius))
-                            .background(playPauseColor)
-                            .clickable {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onPlayPause()
-                            },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        AnimatedContent(
-                            targetState = isPlaying,
-                            label = "playPauseIconAnimation"
-                        ) { playing ->
-                            if (playing) {
-                                Icon(
-                                    modifier = Modifier.size(32.dp),
-                                    imageVector = Icons.Rounded.Pause,
-                                    contentDescription = stringResource(R.string.cd_pause),
-                                    tint = onPlayPauseColor
-                                )
-                            } else {
-                                Icon(
-                                    modifier = Modifier.size(32.dp),
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = stringResource(R.string.cd_play),
-                                    tint = onPlayPauseColor
-                                )
+                        val playPauseCornerRadius by animateDpAsState(
+                            targetValue = if (isPlaying) 18.dp else 50.dp,
+                            animationSpec = spring(stiffness = Spring.StiffnessLow),
+                            label = "playPauseShape"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .size(78.dp)
+                                .clip(RoundedCornerShape(playPauseCornerRadius))
+                                .background(playPauseColor)
+                                .clickable {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onPlayPause()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedContent(
+                                targetState = isPlaying,
+                                label = "playPauseIconAnimation"
+                            ) { playing ->
+                                if (playing) {
+                                    Icon(
+                                        modifier = Modifier.size(32.dp),
+                                        imageVector = Icons.Rounded.Pause,
+                                        contentDescription = stringResource(R.string.cd_pause),
+                                        tint = onPlayPauseColor
+                                    )
+                                } else {
+                                    Icon(
+                                        modifier = Modifier.size(32.dp),
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = stringResource(R.string.cd_play),
+                                        tint = onPlayPauseColor
+                                    )
+                                }
                             }
                         }
+
+                        LyricsPlaybackSeekBar(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp),
+                            playbackPositionFlow = playbackPositionFlow,
+                            backgroundColor = backgroundColor,
+                            onBackgroundColor = onBackgroundColor,
+                            accentColor = accentColor,
+                            totalDuration = stablePlayerState.totalDuration,
+                            onSeekTo = onSeekTo,
+                            onSeekPreviewChange = { previewSeekPositionMs = it },
+                            isPlaying = isPlaying
+                        )
                     }
 
-                    LyricsPlaybackSeekBar(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        playbackPositionFlow = playbackPositionFlow,
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    LyricsFloatingToolbar(
+                        modifier = Modifier.padding(horizontal = 0.dp),
+                        showSyncedLyrics = showSyncedLyrics,
+                        hasSyncedLyrics = hasSyncedLyrics,
+                        onShowSyncedLyricsChange = { showSyncedLyrics = it },
+                        onNavigateBack = {
+                            onBackClick()
+                        },
+                        onMoreClick = { showMoreSheet = true },
                         backgroundColor = backgroundColor,
                         onBackgroundColor = onBackgroundColor,
                         accentColor = accentColor,
-                        totalDuration = stablePlayerState.totalDuration,
-                        onSeekTo = onSeekTo,
-                        onSeekPreviewChange = { previewSeekPositionMs = it },
-                        isPlaying = isPlaying
+                        onAccentColor = onAccentColor,
+                        backProgressProvider = { backProgressProvider.value },
                     )
                 }
-                
-                Spacer(modifier = Modifier.height(16.dp))
-
-                LyricsFloatingToolbar(
-                    modifier = Modifier.padding(horizontal = 0.dp),
-                    showSyncedLyrics = showSyncedLyrics,
-                    hasSyncedLyrics = hasSyncedLyrics,
-                    onShowSyncedLyricsChange = { showSyncedLyrics = it },
-                    onNavigateBack = {
-                        onBackClick()
-                    },
-                    onMoreClick = { showMoreSheet = true },
-                    backgroundColor = backgroundColor,
-                    onBackgroundColor = onBackgroundColor,
-                    accentColor = accentColor,
-                    onAccentColor = onAccentColor,
-                    backProgressProvider = { backProgressProvider.value },
-                )
              }
             }
         }
@@ -1076,7 +1115,7 @@ fun LyricsSheet(
         }
 
        AnimatedVisibility(
-            visible = immersiveMode,
+            visible = immersiveMode && !inPlayer,
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
@@ -1143,6 +1182,21 @@ fun LyricsSheet(
     }
 }
 
+private fun Modifier.lyricEdgeFade(): Modifier = graphicsLayer {
+    compositingStrategy = CompositingStrategy.Offscreen
+}.drawWithCache {
+    val fade = Brush.verticalGradient(
+        0f to Color.Transparent,
+        .09f to Color.Black,
+        .90f to Color.Black,
+        1f to Color.Transparent,
+    )
+    onDrawWithContent {
+        drawContent()
+        drawRect(fade, blendMode = BlendMode.DstIn)
+    }
+}
+
 @Composable
 private fun LyricsPlaybackSeekBar(
     playbackPositionFlow: StateFlow<Long>,
@@ -1181,11 +1235,13 @@ fun SyncedLyricsList(
     lyricsSyncOffset: Int,
     positionOverrideMs: Long? = null,
     accentColor: Color,
-    textStyle: TextStyle,
+    inactiveLineColor: Color = Color.Unspecified,
+    textStyle: TextStyle?,
     onLineClick: (SyncedLine) -> Unit,
     highlightZoneFraction: Float,
     highlightOffsetDp: Dp,
     autoscrollAnimationSpec: AnimationSpec<Float>,
+    activeLineTopAnchor: Dp? = null,
     useAnimatedLyrics: Boolean = false,
     animatedLyricsBlurEnabled: Boolean = true,
     animatedLyricsBlurStrength: Float = 2.5f,
@@ -1216,16 +1272,28 @@ fun SyncedLyricsList(
     var lastAutoScrolledLineIndex by remember(lines) { mutableIntStateOf(-1) }
 
     BoxWithConstraints(modifier = modifier) {
-        val metrics = remember(maxHeight, highlightZoneFraction, highlightOffsetDp) {
-            calculateHighlightMetrics(maxHeight, highlightZoneFraction, highlightOffsetDp)
+        val topAnchor = activeLineTopAnchor?.coerceAtMost(maxHeight * .33f)
+        val highlightOffset = topAnchor?.let { maxHeight / 2f - it } ?: highlightOffsetDp
+        val metrics = remember(maxHeight, highlightZoneFraction, highlightOffset) {
+            calculateHighlightMetrics(maxHeight, highlightZoneFraction, highlightOffset)
         }
-        val highlightOffsetPx = remember(highlightOffsetDp, density) { with(density) { highlightOffsetDp.toPx() } }
+        val highlightOffsetPx = with(density) { highlightOffset.toPx() }
+        val topAnchorPx = topAnchor?.let { with(density) { it.toPx() } }
+        val listPadding = if (topAnchor != null) {
+            PaddingValues(top = contentPadding.calculateTopPadding(), bottom = maxHeight - topAnchor)
+        } else {
+            contentPadding
+        }
 
         val snapperLayoutInfo = rememberLazyListSnapperLayoutInfo(
             lazyListState = listState,
             snapOffsetForItem = { layoutInfo, item ->
-                val viewportHeight = layoutInfo.endScrollOffset - layoutInfo.startScrollOffset
-                highlightSnapOffsetPx(viewportHeight, item.size, highlightOffsetPx)
+                if (topAnchorPx != null) {
+                    (topAnchorPx - item.size / 2f).roundToInt().coerceAtLeast(0)
+                } else {
+                    val viewportHeight = layoutInfo.endScrollOffset - layoutInfo.startScrollOffset
+                    highlightSnapOffsetPx(viewportHeight, item.size, highlightOffsetPx)
+                }
             }
         )
         val flingBehavior = rememberSnapperFlingBehavior(layoutInfo = snapperLayoutInfo)
@@ -1291,7 +1359,7 @@ fun SyncedLyricsList(
                 modifier = Modifier.fillMaxSize(),
                 state = listState,
                 flingBehavior = flingBehavior,
-                contentPadding = contentPadding
+                contentPadding = listPadding
             ) {
                 itemsIndexed(
                     items = lines,
@@ -1333,7 +1401,10 @@ fun SyncedLyricsList(
                             showTranslation = showTranslation,
                             showRomanization = showRomanization,
                             accentColor = accentColor,
-                            style = if (distanceFromCurrent == 0) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.bodyLarge,
+                            inactiveLineColor = inactiveLineColor,
+                            style = textStyle ?: if (distanceFromCurrent == 0) {
+                                MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                            } else MaterialTheme.typography.bodyLarge,
                             modifier = parallaxModifier
                                 .fillMaxWidth()
                                 .testTag("synced_line_${line.time}"),
@@ -1373,6 +1444,7 @@ fun LyricLineRow(
     showTranslation: Boolean = true,
     showRomanization: Boolean = true,
     accentColor: Color,
+    inactiveLineColor: Color = Color.Unspecified,
     style: TextStyle,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -1391,7 +1463,8 @@ fun LyricLineRow(
         derivedStateOf { position in line.time.toLong()..<lineEndTime }
     }
     val decorativeMotionEnabled = useAnimatedLyrics && ValueAnimator.areAnimatorsEnabled()
-    val unhighlightedColor = LocalContentColor.current
+    val unhighlightedColor = if (inactiveLineColor == Color.Unspecified) LocalContentColor.current
+        else inactiveLineColor
     val lineColor by animateColorAsState(
         targetValue = if (isCurrentLine) accentColor else unhighlightedColor,
         animationSpec = tween(
@@ -1506,7 +1579,7 @@ fun LyricLineRow(
                     text = sanitizedLine,
                     style = style,
                     color = lineColor,
-                    fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (isCurrentLine) FontWeight.Bold else style.fontWeight ?: FontWeight.Normal,
                     textAlign = textAlign
                 )
             }

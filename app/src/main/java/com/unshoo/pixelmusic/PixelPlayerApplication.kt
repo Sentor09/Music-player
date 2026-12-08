@@ -138,6 +138,20 @@ class PixelPlayerApplication : Application(), ImageLoaderFactory, Configuration.
 
     override fun newImageLoader(): ImageLoader {
         return imageLoader.get().newBuilder()
+            .apply {
+                if (BuildConfig.PLAYER_TRACE_ENABLED) {
+                    eventListenerFactory {
+                        object : coil.EventListener {
+                            override fun decodeStart(request: coil.request.ImageRequest, decoder: coil.decode.Decoder, options: coil.request.Options) {
+                                android.os.Trace.beginAsyncSection("Player image decode", System.identityHashCode(request))
+                            }
+                            override fun decodeEnd(request: coil.request.ImageRequest, decoder: coil.decode.Decoder, options: coil.request.Options, result: coil.decode.DecodeResult?) {
+                                android.os.Trace.endAsyncSection("Player image decode", System.identityHashCode(request))
+                            }
+                        }
+                    }
+                }
+            }
             .components {
                 add(localArtworkCoilFetcherFactory.get())
                 add(navidromeCoilFetcherFactory.get())

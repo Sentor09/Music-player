@@ -1,6 +1,7 @@
 ﻿package com.unshoo.pixelmusic.presentation.components
 
 import com.unshoo.pixelmusic.presentation.navigation.navigateSafely
+import com.unshoo.pixelmusic.BuildConfig
 import com.unshoo.pixelmusic.presentation.navigation.Screen
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,6 +62,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.unshoo.pixelmusic.data.model.Song
+import coil.imageLoader
+import coil.request.ImageRequest
+import com.unshoo.pixelmusic.presentation.components.player.PlayerArtworkSize
 import com.unshoo.pixelmusic.data.preferences.sanitizeNavBarCornerRadius
 import com.unshoo.pixelmusic.presentation.components.scoped.PlayerAlbumNavigationEffect
 import com.unshoo.pixelmusic.presentation.components.scoped.PlayerArtistNavigationEffect
@@ -114,6 +119,20 @@ fun UnifiedPlayerSheetV2(
 ) {
     val infrequentPlayerStateReference = playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val infrequentPlayerState = infrequentPlayerStateReference.value
+    val artworkContext = LocalContext.current
+    val currentArtwork = infrequentPlayerState.currentSong?.albumArtUriString
+    DisposableEffect(artworkContext, currentArtwork) {
+        val preload = currentArtwork?.takeIf { it.isNotBlank() }?.let { art ->
+            artworkContext.imageLoader.enqueue(
+                ImageRequest.Builder(artworkContext)
+                    .data(art)
+                    .size(PlayerArtworkSize)
+                    .memoryCacheKey(albumArtMemoryCacheKey(art, PlayerArtworkSize))
+                    .build()
+            )
+        }
+        onDispose { preload?.dispose() }
+    }
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
 
     val currentPositionState = playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
@@ -152,6 +171,10 @@ fun UnifiedPlayerSheetV2(
     val density = LocalDensity.current
     val reducedMotion = com.unshoo.pixelmusic.presentation.navigation.LocalPlayerReducedMotion.current
     val configuration = LocalConfiguration.current
+    val useFixedSheetSize = configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
+        (!BuildConfig.PLAYER_TRACE_ENABLED || remember(artworkContext) {
+            android.provider.Settings.Global.getInt(artworkContext.contentResolver, "pixelmusic_benchmark_fixed", 0) == 1
+        })
     val scope = rememberCoroutineScope()
 
     val offsetAnimatable = remember { Animatable(0f) }
@@ -180,14 +203,13 @@ fun UnifiedPlayerSheetV2(
     val visualOvershootScaleY = remember { Animatable(1f) }
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
     val sheetAnimationSpec = remember {
-        tween<Float>(durationMillis = ANIMATION_DURATION_MS, easing = FastOutSlowInEasing)
+        tween<Float>(durationMillis = 350, easing = FastOutSlowInEasing)
     }
     val sheetAnimationMutex = remember { MutatorMutex() }
     val sheetExpandedTargetY = 0f
-    val initialY =
-        if (currentSheetContentState == PlayerSheetState.COLLAPSED) sheetCollapsedTargetY
-        else sheetExpandedTargetY
-    val currentSheetTranslationY = remember { Animatable(initialY) }
+    val currentSheetTranslationY = remember {
+        Animatable(sheetCollapsedTargetY * (1f - playerContentExpansionFraction.value.coerceIn(0f, 1f)))
+    }
     val sheetMotionController = remember(
         currentSheetTranslationY,
         playerContentExpansionFraction,
@@ -259,7 +281,7 @@ fun UnifiedPlayerSheetV2(
                 currentSheetContentState == PlayerSheetState.COLLAPSED
 
         previousSheetState = currentSheetContentState
-        if (reducedMotion || configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+        if (reducedMotion) {
             sheetMotionController.snapTo(if (targetExpanded) 0f else sheetCollapsedTargetY,
                 if (targetExpanded) 1f else 0f)
             visualOvershootScaleY.snapTo(1f)
@@ -267,7 +289,7 @@ fun UnifiedPlayerSheetV2(
         }
         animatePlayerSheet(targetExpanded = targetExpanded)
 
-        if (showPlayerContentArea) {
+        if (showPlayerContentArea && configuration.orientation != android.content.res.Configuration.ORIENTATION_PORTRAIT) {
             scope.launch {
                 visualOvershootScaleY.snapTo(1f)
                 if (targetExpanded) {
@@ -344,15 +366,12 @@ fun UnifiedPlayerSheetV2(
         showPlayerContentArea = showPlayerContentArea,
         currentSheetContentState = currentSheetContentState
     )
-    val canHandlePlayerBack by remember(
-        sheetBackAndDragState.predictiveBackEnabled,
-        showQueueSheet
-    ) {
-        derivedStateOf {
-            sheetBackAndDragState.predictiveBackEnabled &&
-                !showQueueSheet
-        }
+    var showQueuePreview by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(currentSheetContentState) {
+        if (currentSheetContentState == PlayerSheetState.COLLAPSED) showQueuePreview = false
     }
+    val canHandlePlayerBack = sheetBackAndDragState.predictiveBackEnabled &&
+        !showQueueSheet && !showQueuePreview
     val velocityTracker = remember { VelocityTracker() }
     val sheetModalOverlayController = rememberSheetModalOverlayController(
         scope = scope,
@@ -402,7 +421,7 @@ fun UnifiedPlayerSheetV2(
         sheetCollapsedTargetY = sheetCollapsedTargetY,
         sheetExpandedTargetY = sheetExpandedTargetY,
         sheetMotionController = sheetMotionController,
-        animationDurationMs = ANIMATION_DURATION_MS,
+        animationDurationMs = 350,
         onSwipeEdgeChanged = { playerViewModel.updatePredictiveBackSwipeEdge(it) },
         registrationKey = currentBackStackEntry?.id
     )
@@ -540,6 +559,8 @@ fun UnifiedPlayerSheetV2(
                                 transformOrigin = TransformOrigin(0.5f, 1f)
                             }
                             .layout { measurable, constraints ->
+                                if (BuildConfig.PLAYER_TRACE_ENABLED) android.os.Trace.beginSection("Player sheet measure")
+                                try {
                                 val targetHeightPx = playerContentAreaHeightPxProvider()
                                     .toInt().coerceAtLeast(0)
                                 val startPaddingPx = currentHorizontalPaddingStartPxProvider()
@@ -551,14 +572,17 @@ fun UnifiedPlayerSheetV2(
                                 
                                 val placeable = measurable.measure(
                                     constraints.copy(
-                                        minWidth = innerWidth,
-                                        maxWidth = innerWidth,
-                                        minHeight = targetHeightPx,
-                                        maxHeight = targetHeightPx
+                                        minWidth = if (useFixedSheetSize) constraints.maxWidth else innerWidth,
+                                        maxWidth = if (useFixedSheetSize) constraints.maxWidth else innerWidth,
+                                        minHeight = if (useFixedSheetSize) containerHeight.roundToPx() else targetHeightPx,
+                                        maxHeight = if (useFixedSheetSize) containerHeight.roundToPx() else targetHeightPx
                                     )
                                 )
-                                layout(constraints.maxWidth, targetHeightPx) {
-                                    placeable.placeRelative(startPaddingPx, 0)
+                                layout(constraints.maxWidth, if (useFixedSheetSize) containerHeight.roundToPx() else targetHeightPx) {
+                                    placeable.placeRelative(if (useFixedSheetSize) 0 else startPaddingPx, 0)
+                                }
+                                } finally {
+                                    if (BuildConfig.PLAYER_TRACE_ENABLED) android.os.Trace.endSection()
                                 }
                             }
                             .shadow(
@@ -567,7 +591,9 @@ fun UnifiedPlayerSheetV2(
                                 clip = false
                             )
                             .background(
-                                color = playerAreaBackground,
+                                color = if (configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT)
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+                                else playerAreaBackground,
                                 shape = sheetInteractionState.playerShadowShape
                             )
                             .clip(sheetInteractionState.playerShadowShape)
@@ -625,6 +651,8 @@ fun UnifiedPlayerSheetV2(
                             currentPositionProvider = positionToDisplayProvider,
                             isFavorite = isFavorite,
                             shouldRenderFullPlayer = shouldRenderFullPlayer,
+                            showQueuePreview = showQueuePreview,
+                            onQueuePreviewChange = { showQueuePreview = it },
                             onShowQueueClicked = sheetActionHandlers.openQueueSheet,
                             onEqualizer = { navController.navigateSafely(Screen.Equalizer.createRoute()) },
                             onQueueDragStart = sheetActionHandlers.beginQueueDrag,
@@ -636,6 +664,9 @@ fun UnifiedPlayerSheetV2(
 
             }
 
+            BackHandler(enabled = showQueuePreview && !isQueueVisible && !internalIsKeyboardVisible) {
+                showQueuePreview = false
+            }
             BackHandler(enabled = isQueueVisible && !internalIsKeyboardVisible) {
                 sheetActionHandlers.animateQueueSheet(false)
             }

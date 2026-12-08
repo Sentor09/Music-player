@@ -128,6 +128,7 @@ private const val ENABLE_FOLDERS_SOURCE_SWITCHING = true
 private const val MAX_ALBUM_BATCH_SELECTION = 6
 private const val SONG_ID_QUERY_CHUNK_SIZE = 900
 private const val HOME_MIX_PREVIEW_LIMIT = 48
+private const val QUEUE_CONTINUATION_LIMIT = 12
 private const val EXTERNAL_SONG_ID_PREFIX = "external:"
 private val LOCAL_PLAYBACK_SCHEMES = setOf("content", "file", "android.resource")
 
@@ -1232,6 +1233,8 @@ class PlayerViewModel @Inject constructor(
     val favoritesPagingFlow = libraryStateHolder.favoritesPagingFlow
 
     val dailyMixSongs: StateFlow<ImmutableList<Song>> = dailyMixStateHolder.dailyMixSongs
+    val isDailyMixUpdating = dailyMixStateHolder.isUpdating
+    val dailyMixRefreshFailed = dailyMixStateHolder.refreshFailed
     val yourMixSongs: StateFlow<ImmutableList<Song>> = dailyMixStateHolder.yourMixSongs
 
     fun removeFromDailyMix(songId: String) {
@@ -2014,6 +2017,140 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private val _queueHistory = MutableStateFlow<List<Song>>(emptyList())
+    val queueHistory = _queueHistory.asStateFlow()
+    val showQueueHistory = userPreferencesRepository.showQueueHistoryFlow
+
+    private val _queueAutoPlay = MutableStateFlow(false)
+    val queueAutoPlay = _queueAutoPlay.asStateFlow()
+
+    val queueContinuation: Flow<List<Song>> = combine(
+        libraryStateHolder.allSongs,
+        queueFlow,
+        stablePlayerState.map { it.currentSong?.id to it.currentMediaItemIndex }.distinctUntilChanged(),
+        queueHistory,
+    ) { library, queue, (currentId, currentIndex), history ->
+        if (currentId == null) return@combine emptyList()
+        val resolvedIndex = currentIndex.takeIf { queue.getOrNull(it)?.id == currentId }
+            ?: queue.indexOfFirst { it.id == currentId }
+        val scheduledIds = queue.asSequence().drop(resolvedIndex + 1)
+            .mapTo(mutableSetOf(currentId)) { it.id }
+        selectQueueContinuation(library, scheduledIds, history)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    private fun selectQueueContinuation(
+        library: List<Song>,
+        scheduledIds: Set<String>,
+        history: List<Song>,
+    ): List<Song> {
+        val recentlyPlayed = history.mapTo(mutableSetOf()) { it.id }
+        val available = library.asSequence().filter {
+            it.id !in scheduledIds && it.contentUriString.isNotBlank()
+        }.distinctBy { it.id }
+        val fresh = available.filterNot { it.id in recentlyPlayed }.take(QUEUE_CONTINUATION_LIMIT).toList()
+        if (fresh.isNotEmpty()) return fresh
+        return available.take(QUEUE_CONTINUATION_LIMIT).toList()
+    }
+
+    fun playContinuationTrack(song: Song) {
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
+        val insertAt = (controller.currentMediaItemIndex + 1).coerceIn(0, controller.mediaItemCount)
+        val scheduledIndex = (insertAt until controller.mediaItemCount).firstOrNull {
+            controller.getMediaItemAt(it).mediaId == song.id
+        }
+        val targetIndex = scheduledIndex ?: insertAt.also {
+            controller.addMediaItem(it, buildPlaybackMediaItem(song))
+        }
+        playLoadedControllerItem(controller, targetIndex)
+    }
+
+    fun clearQueueHistory() {
+        _queueHistory.value = emptyList()
+    }
+
+    fun toggleQueueAutoPlay() {
+        _queueAutoPlay.update { !it }
+        mediaController?.takeIf { it.playbackState == Player.STATE_ENDED }?.let(::continueQueueAutomatically)
+    }
+
+    fun playFromQueueHistory(song: Song) {
+        val controller = mediaController?.takeIf { it.isConnected } ?: return
+        val existingIndex = (0 until controller.mediaItemCount).firstOrNull {
+            controller.getMediaItemAt(it).mediaId == song.id
+        }
+        val index = existingIndex ?: (controller.currentMediaItemIndex + 1)
+            .coerceIn(0, controller.mediaItemCount).also {
+                controller.addMediaItem(it, buildPlaybackMediaItem(song))
+            }
+        playLoadedControllerItem(controller, index)
+    }
+
+    fun reorderUpcomingQueueItem(fromIndex: Int, toIndex: Int) {
+        val controller = mediaController ?: return
+        val queue = _playerUiState.value.currentPlaybackQueue
+        val offset = queueIndexOffset(controller)
+        val from = fromIndex - offset
+        val to = toIndex - offset
+        val upcoming = (controller.currentMediaItemIndex + 1) until controller.mediaItemCount
+        if (from !in upcoming || to !in upcoming) return
+        if (controller.getMediaItemAt(from).mediaId != queue.getOrNull(fromIndex)?.id ||
+            controller.getMediaItemAt(to).mediaId != queue.getOrNull(toIndex)?.id) return
+        reorderQueueItem(from, to)
+    }
+
+    fun clearUpcomingQueue() {
+        val controller = mediaController ?: return
+        val current = controller.currentMediaItemIndex
+        if (current !in 0 until controller.mediaItemCount) return
+
+        cancelPendingFullQueuePlayback()
+        cancelPendingDirectPlayback()
+        val queue = _playerUiState.value.currentPlaybackQueue
+        val keepCount = (current + queueIndexOffset(controller) + 1).coerceIn(0, queue.size)
+        val retainedTracks = queue.take(keepCount)
+        if (queueStateHolder.hasOriginalQueue()) {
+            val retainedCounts = retainedTracks.groupingBy { it.id }.eachCount().toMutableMap()
+            queueStateHolder.setOriginalQueueOrder(queueStateHolder.originalQueueOrder.filter { track ->
+                val count = retainedCounts[track.id] ?: 0
+                if (count > 0) retainedCounts[track.id] = count - 1
+                count > 0
+            })
+        }
+        controller.removeMediaItems(current + 1, controller.mediaItemCount)
+    }
+
+    private fun queueIndexOffset(controller: MediaController): Int =
+        if (dualPlayerEngine.isUsingWindowedQueue()) {
+            dualPlayerEngine.getCurrentAbsoluteIndex() - controller.currentMediaItemIndex
+        } else {
+            0
+        }
+
+    private var queueAutoPlayJob: Job? = null
+
+    private fun continueQueueAutomatically(controller: MediaController) {
+        if (!_queueAutoPlay.value || !controller.playWhenReady ||
+            controller.repeatMode != Player.REPEAT_MODE_OFF || isEndOfTrackTimerActive.value ||
+            queueAutoPlayJob?.isActive == true) return
+
+        val finished = controller.currentMediaItem ?: return
+        val count = controller.mediaItemCount
+        val history = _queueHistory.value
+        queueAutoPlayJob = viewModelScope.launch {
+            val next = withContext(Dispatchers.Default) {
+                val library = libraryStateHolder.allSongs.value.ifEmpty { musicRepository.getRandomSongs(24) }
+                selectQueueContinuation(library, setOf(finished.mediaId), history).firstOrNull()
+            } ?: return@launch
+            if (!_queueAutoPlay.value || mediaController !== controller || !controller.isConnected ||
+                controller.playbackState != Player.STATE_ENDED || controller.currentMediaItem != finished ||
+                controller.mediaItemCount != count || !controller.playWhenReady ||
+                controller.repeatMode != Player.REPEAT_MODE_OFF || isEndOfTrackTimerActive.value) return@launch
+
+            controller.addMediaItem(buildPlaybackMediaItem(next))
+            playLoadedControllerItem(controller, count)
+        }
+    }
+
     fun reorderQueueItem(fromIndex: Int, toIndex: Int) {
         mediaController?.let { controller ->
             if (fromIndex >= 0 && fromIndex < controller.mediaItemCount &&
@@ -2021,12 +2158,14 @@ class PlayerViewModel @Inject constructor(
                 val currentIndexBeforeMove = controller.currentMediaItemIndex
                     .takeIf { it != C.INDEX_UNSET }
                     ?: playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
-                val updatedCurrentIndex = moveQueueIndex(currentIndexBeforeMove, fromIndex, toIndex)
+                val offset = queueIndexOffset(controller)
+                val movedIndex = moveQueueIndex(currentIndexBeforeMove, fromIndex, toIndex)
+                val updatedCurrentIndex = if (movedIndex == C.INDEX_UNSET) movedIndex else movedIndex + offset
 
                 controller.moveMediaItem(fromIndex, toIndex)
 
                 _playerUiState.update { state ->
-                    val updatedQueue = state.currentPlaybackQueue.moveSong(fromIndex, toIndex)
+                    val updatedQueue = state.currentPlaybackQueue.moveSong(fromIndex + offset, toIndex + offset)
                     if (updatedQueue === state.currentPlaybackQueue) {
                         state
                     } else {
@@ -2527,6 +2666,8 @@ class PlayerViewModel @Inject constructor(
 
         mediaControllerPlaybackListener?.let(playerCtrl::removeListener)
         mediaControllerPlaybackListener = object : Player.Listener {
+            private var previousItem = playerCtrl.currentMediaItem
+
             override fun onPlayerError(error: PlaybackException) {
                 viewModelScope.launch {
                     _toastEvents.emit(context.getString(R.string.player_error_skipping))
@@ -2568,6 +2709,13 @@ class PlayerViewModel @Inject constructor(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val previous = previousItem
+                previousItem = mediaItem
+                if (previous != null && previous.mediaId != mediaItem?.mediaId) {
+                    resolveSongFromMediaItem(previous)?.let { track ->
+                        _queueHistory.update { history -> (listOf(track) + history).take(50) }
+                    }
+                }
                 playbackStateHolder.onPlaybackOccurrenceTransition(mediaItem?.mediaId)
                 preparePlaybackAudioMetadataForMedia(mediaItem?.mediaId)
                 transitionSchedulerJob?.cancel()
@@ -2652,6 +2800,7 @@ class PlayerViewModel @Inject constructor(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) continueQueueAutomatically(playerCtrl)
                 playbackStateHolder.updateStablePlayerState { it.copy(playbackState = playbackState) }
                 refreshPlaybackAudioMetadata(playerCtrl)
                 syncDisplayedMediaItemIfChanged(playerCtrl)
@@ -4699,8 +4848,8 @@ class PlayerViewModel @Inject constructor(
     /**
      * Resets the lyrics search state to Idle.
      */
-    fun resetLyricsSearchState() {
-        lyricsStateHolder.resetSearchState()
+    fun resetLyricsSearchState(cancelPending: Boolean = false) {
+        lyricsStateHolder.resetSearchState(cancelPending)
     }
 
     private fun onBlockedDirectoriesChanged() {

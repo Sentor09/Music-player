@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import java.io.OutputStreamWriter
 import android.content.Context
 import android.graphics.Bitmap
@@ -286,48 +287,59 @@ class PlaylistViewModel @Inject constructor(
         coverShapeDetail3: Float? = null,
         coverShapeDetail4: Float? = null,
         source: String = "LOCAL",
-        smartRuleKey: String? = null
+        smartRuleKey: String? = null,
+        description: String? = null,
+        coverPreset: String? = null,
     ) {
         viewModelScope.launch {
-            var savedCoverPath: String? = null
+            try {
+                var savedCoverPath: String? = null
 
-            if (coverImageUri != null) {
-                val imageId = UUID.randomUUID().toString()
-                savedCoverPath = saveCoverImageToInternalStorage(
-                    Uri.parse(coverImageUri),
-                    imageId,
-                    cropScale,
-                    cropPanX,
-                    cropPanY
+                if (coverImageUri != null) {
+                    val imageId = UUID.randomUUID().toString()
+                    savedCoverPath = saveCoverImageToInternalStorage(
+                        Uri.parse(coverImageUri),
+                        imageId,
+                        cropScale,
+                        cropPanX,
+                        cropPanY
+                    ) ?: throw IOException("Could not save playlist cover")
+                }
+
+                val resolvedSmartRule = SmartPlaylistRule.fromStorageKey(smartRuleKey)
+                val resolvedSongIds = if (resolvedSmartRule != null) {
+                    buildSmartPlaylistSongIds(
+                        rule = resolvedSmartRule,
+                        limit = SMART_PLAYLIST_MAX_ITEMS
+                    )
+                } else {
+                    songIds
+                }
+                val resolvedSource = resolvedSmartRule?.toPlaylistSource() ?: source
+
+                playlistPreferencesRepository.createPlaylist(
+                    name = name,
+                    songIds = resolvedSongIds,
+                    isQueueGenerated = isQueueGenerated,
+                    coverImageUri = savedCoverPath,
+                    coverColorArgb = coverColor,
+                    coverIconName = coverIcon,
+                    coverShapeType = coverShapeType,
+                    coverShapeDetail1 = coverShapeDetail1,
+                    coverShapeDetail2 = coverShapeDetail2,
+                    coverShapeDetail3 = coverShapeDetail3,
+                    coverShapeDetail4 = coverShapeDetail4,
+                    source = resolvedSource,
+                    description = description?.trim()?.takeIf(String::isNotBlank),
+                    coverPreset = coverPreset,
                 )
+                _playlistCreationEvent.emit(true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.tag("PlaylistVM").e(error, "Could not create playlist")
+                _playlistCreationEvent.emit(false)
             }
-
-            val resolvedSmartRule = SmartPlaylistRule.fromStorageKey(smartRuleKey)
-            val resolvedSongIds = if (resolvedSmartRule != null) {
-                buildSmartPlaylistSongIds(
-                    rule = resolvedSmartRule,
-                    limit = SMART_PLAYLIST_MAX_ITEMS
-                )
-            } else {
-                songIds
-            }
-            val resolvedSource = resolvedSmartRule?.toPlaylistSource() ?: source
-
-            playlistPreferencesRepository.createPlaylist(
-                name = name,
-                songIds = resolvedSongIds,
-                isQueueGenerated = isQueueGenerated,
-                coverImageUri = savedCoverPath,
-                coverColorArgb = coverColor,
-                coverIconName = coverIcon,
-                coverShapeType = coverShapeType,
-                coverShapeDetail1 = coverShapeDetail1,
-                coverShapeDetail2 = coverShapeDetail2,
-                coverShapeDetail3 = coverShapeDetail3,
-                coverShapeDetail4 = coverShapeDetail4,
-                source = resolvedSource
-            )
-            _playlistCreationEvent.emit(true)
         }
     }
 

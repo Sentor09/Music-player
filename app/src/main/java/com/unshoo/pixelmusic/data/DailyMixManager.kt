@@ -356,15 +356,16 @@ class DailyMixManager @Inject constructor(
     suspend fun generateDailyMix(
         allSongs: List<Song>,
         favoriteSongIds: Set<String> = emptySet(),
-        limit: Int = 30
+        limit: Int = 30,
+        refreshSeed: Long? = null,
     ): List<Song> {
         if (allSongs.isEmpty()) {
             return emptyList()
         }
 
         val calendar = Calendar.getInstance()
-        val seed = calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR)
-        val random = java.util.Random(seed.toLong())
+        val daySeed = calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR)
+        val random = java.util.Random(refreshSeed ?: daySeed.toLong())
 
         val rankedSongs = computeRankedSongs(allSongs, favoriteSongIds, random)
         if (rankedSongs.isEmpty()) {

@@ -104,7 +104,10 @@ import coil.size.Size
 import com.unshoo.pixelmusic.R
 import com.unshoo.pixelmusic.data.model.Album
 import com.unshoo.pixelmusic.data.offline.CloudOfflineRepository
-import com.unshoo.pixelmusic.presentation.components.CollapsibleCommonTopBar
+import com.unshoo.pixelmusic.presentation.components.CollectionDetailCompactThreshold
+import com.unshoo.pixelmusic.presentation.components.CollectionDetailToolbar
+import com.unshoo.pixelmusic.presentation.components.CollectionDetailToolbarHeight
+import com.unshoo.pixelmusic.presentation.components.ExpressiveTopBarContent
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.PlaylistBottomSheet
 import com.unshoo.pixelmusic.presentation.components.SmartImage
@@ -427,12 +430,6 @@ fun AlbumDetailScreen(
                                 if (allCloudSongsDownloaded) viewModel.removeAlbumDownloads(cloudSongs)
                                 else viewModel.downloadAlbum(cloudSongs)
                             },
-                            onPlayClick = {
-                                if (songs.isNotEmpty()) {
-                                    val randomSong = songs.random()
-                                    playerViewModel.showAndPlaySong(randomSong, songs)
-                                }
-                            }
                         )
                     } else {
                         CollapsingAlbumTopBar(
@@ -577,7 +574,6 @@ private fun SharedAlbumTopBarProbe(
     showDownloadAction: Boolean,
     allDownloaded: Boolean,
     onDownloadClick: () -> Unit,
-    onPlayClick: () -> Unit
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
     val statusBarColor =
@@ -604,8 +600,7 @@ private fun SharedAlbumTopBarProbe(
     val fallbackStatusBarColor = remember(expandedStatusBarFallback, surfaceColor, solidAlpha) {
         lerpColor(expandedStatusBarFallback, surfaceColor, solidAlpha)
     }
-    val titleVerticalBias = lerp(1f, -1f, collapseFraction)
-    val shuffleAlignment = BiasAlignment(horizontalBias = 1f, verticalBias = titleVerticalBias)
+    val showCompactTitle = collapseFraction >= CollectionDetailCompactThreshold
 
     PixelPlayerStatusBarStyle(color = fallbackStatusBarColor)
 
@@ -638,51 +633,50 @@ private fun SharedAlbumTopBarProbe(
                 .align(Alignment.TopCenter)
         )
 
-        CollapsibleCommonTopBar(
-            title = album.title,
-            subtitle = listOfNotNull(album.artist, album.year.takeIf { it > 0 }?.toString(), formatSongCount(songsCount)).joinToString(" · "),
-            collapseFraction = collapseFraction,
-            headerHeight = headerHeight,
-            onBackClick = onBackPressed,
-            containerColor = surfaceColor.copy(alpha = solidAlpha),
-            collapsedTitleStartPadding = 68.dp,
-            expandedTitleStartPadding = 24.dp,
-            collapsedTitleEndPadding = 24.dp,
-            expandedTitleEndPadding = 24.dp,
-            containerHeightRange = with(LocalDensity.current) { (112.dp + 80.dp * (fontScale - 1f).coerceAtLeast(0f)) to (56.dp + 32.dp * (fontScale - 1f).coerceAtLeast(0f)) },
-            titleStyle = MaterialTheme.typography.headlineLarge.copy(
-                fontFamily = RoundedSans,
-                fontWeight = FontWeight.SemiBold,
-                textGeometricTransform = TextGeometricTransform(scaleX = 1.08f)
-            ),
-            titleScaleRange = 1f to 1f,
-            titleFontSizeRange = 30.sp to 18.sp,
-            maxLines = if (collapseFraction < 0.5f) 2 else 1,
-            collapsedSubtitleMaxLines = 1,
-            expandedSubtitleMaxLines = 2,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            fadeSubtitleOnCollapse = false,
-            syncStatusBarWithContainer = false
-        )
+        if (!showCompactTitle) {
+            ExpressiveTopBarContent(
+                title = album.title,
+                subtitle = listOfNotNull(album.artist, album.year.takeIf { it > 0 }?.toString(), formatSongCount(songsCount)).joinToString(" · "),
+                collapseFraction = 0f,
+                modifier = Modifier.statusBarsPadding().padding(top = CollectionDetailToolbarHeight)
+                    .clipToBounds(),
+                expandedTitleStartPadding = 24.dp,
+                containerHeightRange = with(LocalDensity.current) {
+                    (112.dp + 80.dp * (fontScale - 1f).coerceAtLeast(0f)) to CollectionDetailToolbarHeight
+                },
+                titleStyle = MaterialTheme.typography.headlineLarge.copy(
+                    fontFamily = RoundedSans,
+                    fontWeight = FontWeight.SemiBold,
+                    textGeometricTransform = TextGeometricTransform(scaleX = 1.08f),
+                ),
+                titleScaleRange = 1f to 1f,
+                titleFontSizeRange = 30.sp to 30.sp,
+                expandedSubtitleMaxLines = 2,
+            )
+        }
 
-        if (showDownloadAction) {
-            FilledIconButton(
-                onClick = onDownloadClick,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 12.dp, top = 4.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Icon(
-                    imageVector = if (allDownloaded) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
-                    contentDescription = stringResource(
-                        if (allDownloaded) R.string.cloud_album_remove_downloads else R.string.cloud_album_download
+        CollectionDetailToolbar(
+            surfaceColor = surfaceColor,
+            title = album.title,
+            collapsed = showCompactTitle,
+            onBack = onBackPressed,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            backButtonColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            if (showDownloadAction) {
+                FilledIconButton(
+                    onClick = onDownloadClick,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = if (allDownloaded) Icons.Rounded.CloudDone else Icons.Rounded.CloudDownload,
+                        contentDescription = stringResource(
+                            if (allDownloaded) R.string.cloud_album_remove_downloads else R.string.cloud_album_download
+                        ),
                     )
-                )
+                }
             }
         }
     }

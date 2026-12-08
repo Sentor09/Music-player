@@ -32,6 +32,7 @@
     <string name="presentation_batch_b_playlist_empty_folder_body">This folder doesn\'t contain songs.</string>
     <string name="presentation_batch_b_playlist_empty_add_hint">Tap on \'Add Songs\' to begin.</string>
     <string name="presentation_batch_b_playlist_options_title">Playlist options</string>
+    <string name="playlist_favorite_tracks">Favorite tracks</string>
     <string name="presentation_batch_b_edit_playlist">Edit playlist</string>
     <string name="presentation_batch_b_delete_playlist">Delete playlist</string>
     <string name="presentation_batch_b_set_default_transition">Set default transition</string>
@@ -77,6 +78,8 @@
     <string name="presentation_batch_b_play_latest">Play latest</string>
     <string name="presentation_batch_b_recent_empty_title">No recent plays in %1$s</string>
     <string name="presentation_batch_b_recent_empty_subtitle">Change the range or play more songs to fill this timeline.</string>
+    <string name="recently_played_empty_title">No recently played songs</string>
+    <string name="recently_played_empty_subtitle">Songs you play will appear here.</string>
     <string name="presentation_batch_b_queue_recently_played">Recently Played</string>
     <string name="presentation_batch_b_date_today">Today</string>
     <string name="presentation_batch_b_date_yesterday">Yesterday</string>

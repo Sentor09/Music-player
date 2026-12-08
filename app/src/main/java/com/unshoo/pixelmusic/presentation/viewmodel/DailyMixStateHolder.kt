@@ -15,10 +15,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import timber.log.Timber
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,6 +44,12 @@ class DailyMixStateHolder @Inject constructor(
     private val _dailyMixSongs = MutableStateFlow<ImmutableList<Song>>(persistentListOf())
     val dailyMixSongs: StateFlow<ImmutableList<Song>> = _dailyMixSongs.asStateFlow()
 
+    private val _isUpdating = MutableStateFlow(false)
+    val isUpdating = _isUpdating.asStateFlow()
+
+    private val _refreshFailed = MutableStateFlow(false)
+    val refreshFailed = _refreshFailed.asStateFlow()
+
     private val _yourMixSongs = MutableStateFlow<ImmutableList<Song>>(persistentListOf())
     val yourMixSongs: StateFlow<ImmutableList<Song>> = _yourMixSongs.asStateFlow()
 
@@ -68,21 +74,67 @@ class DailyMixStateHolder @Inject constructor(
      * Uses getAllSongsOnce() to load songs on-demand instead of keeping a permanent subscription.
      */
     fun updateDailyMix(favoriteSongIdsFlow: kotlinx.coroutines.flow.Flow<Set<String>>) {
-        updateJob?.cancel()
-        updateJob = scope?.launch(Dispatchers.IO) {
-            val allSongs = musicRepository.getAllSongsOnce()
-            if (allSongs.isNotEmpty()) {
-                val favoriteIds = favoriteSongIdsFlow.first()
+        generate(favoriteSongIdsFlow)
+    }
 
-                val mix = dailyMixManager.generateDailyMix(allSongs, favoriteIds)
-                _dailyMixSongs.value = mix.toImmutableList()
-                userPreferencesRepository.saveDailyMixSongIds(mix.map { it.id })
+    private fun generate(
+        favoriteSongIdsFlow: kotlinx.coroutines.flow.Flow<Set<String>>,
+        manual: Boolean = false,
+        markUpdated: Boolean = false,
+    ) {
+        val mixScope = scope ?: return
+        if (updateJob?.isActive == true) return
+        _isUpdating.value = true
+        _refreshFailed.value = false
+        updateJob = mixScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val allSongs = musicRepository.getAllSongsOnce()
+                    if (allSongs.isEmpty()) {
+                        if (manual) _refreshFailed.value = true
+                        _yourMixSongs.value = persistentListOf()
+                        return@withContext
+                    }
 
-                val yourMix = dailyMixManager.generateYourMix(allSongs, favoriteIds)
-                _yourMixSongs.value = yourMix.toImmutableList()
-                userPreferencesRepository.saveYourMixSongIds(yourMix.map { it.id })
-            } else {
-                _yourMixSongs.value = persistentListOf()
+                    val favoriteIds = favoriteSongIdsFlow.first()
+                    val mix = dailyMixManager.generateDailyMix(
+                        allSongs, favoriteIds,
+                        refreshSeed = if (manual) kotlin.random.Random.nextLong() else null,
+                    )
+                    val previous = _dailyMixSongs.value
+                    val refreshedMix = if (manual && mix.isNotEmpty()) {
+                        val previousIds = previous.mapTo(mutableSetOf(), Song::id)
+                        val freshIndex = mix.indexOfFirst { it.id !in previousIds }
+                        val alternative = if (freshIndex == -1) {
+                            allSongs.filter { it.id !in previousIds }.randomOrNull()
+                        } else {
+                            null
+                        }
+                        when {
+                            freshIndex >= 0 -> mix.drop(freshIndex) + mix.take(freshIndex)
+                            alternative != null -> listOf(alternative) + mix.dropLast(1)
+                            mix.size > 1 && mix.first().id == previous.firstOrNull()?.id -> mix.drop(1) + mix.first()
+                            else -> mix
+                        }
+                    } else {
+                        mix
+                    }
+                    val yourMix = dailyMixManager.generateYourMix(allSongs, favoriteIds)
+                    userPreferencesRepository.saveDailyMixSongIds(refreshedMix.map(Song::id))
+                    userPreferencesRepository.saveYourMixSongIds(yourMix.map(Song::id))
+                    if (markUpdated) {
+                        userPreferencesRepository.saveLastDailyMixUpdateTimestamp(System.currentTimeMillis())
+                    }
+                    _dailyMixSongs.value = refreshedMix.toImmutableList()
+                    _yourMixSongs.value = yourMix.toImmutableList()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.w(error, "Daily Mix generation failed")
+                if (manual) _refreshFailed.value = true
+            } finally {
+                _isUpdating.value = false
             }
         }
     }
@@ -125,10 +177,7 @@ class DailyMixStateHolder @Inject constructor(
      * Force update the daily mix regardless of day.
      */
     fun forceUpdate(favoriteSongIdsFlow: kotlinx.coroutines.flow.Flow<Set<String>>) {
-        scope?.launch {
-            updateDailyMix(favoriteSongIdsFlow)
-            userPreferencesRepository.saveLastDailyMixUpdateTimestamp(System.currentTimeMillis())
-        }
+        generate(favoriteSongIdsFlow, manual = true, markUpdated = true)
     }
 
     /**
@@ -143,8 +192,7 @@ class DailyMixStateHolder @Inject constructor(
             }.get(Calendar.DAY_OF_YEAR)
 
             if (today != lastUpdateDay) {
-                updateDailyMix(favoriteSongIdsFlow)
-                userPreferencesRepository.saveLastDailyMixUpdateTimestamp(System.currentTimeMillis())
+                generate(favoriteSongIdsFlow, markUpdated = true)
             }
         }
     }

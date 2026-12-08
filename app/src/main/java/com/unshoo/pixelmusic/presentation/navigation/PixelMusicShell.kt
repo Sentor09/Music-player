@@ -60,6 +60,7 @@ import com.unshoo.pixelmusic.presentation.components.AppSidebarDrawer
 import com.unshoo.pixelmusic.presentation.components.DismissUndoBar
 import com.unshoo.pixelmusic.presentation.components.DrawerDestination
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerBottomSpacer
+import com.unshoo.pixelmusic.presentation.components.FloatingNavBarBottomMargin
 import com.unshoo.pixelmusic.presentation.components.MiniPlayerHeight
 import com.unshoo.pixelmusic.presentation.components.PlayerInternalNavigationBar
 import com.unshoo.pixelmusic.presentation.components.UnifiedPlayerSheetV2
@@ -156,9 +157,24 @@ internal fun PixelMusicShell(
     }
 
     val sheetState by playerViewModel.sheetState.collectAsStateWithLifecycle()
-    LaunchedEffect(sheetState, currentRoute != null) {
-        if (currentRoute != null && sheetState == PlayerSheetState.EXPANDED && currentRoute != Screen.Player.route) {
-            navController.navigateSafely(Screen.Player.route)
+    var playerOverlayMounted by remember { mutableStateOf(false) }
+    var previousOverlayRoute by remember { mutableStateOf(currentRoute) }
+    LaunchedEffect(currentRoute) {
+        if (previousOverlayRoute != currentRoute && playerOverlayMounted) {
+            playerViewModel.collapsePlayerSheet()
+        }
+        previousOverlayRoute = currentRoute
+    }
+    LaunchedEffect(sheetState, currentRoute) {
+        if (currentRoute == Screen.Player.route) {
+            playerOverlayMounted = false
+        } else if (sheetState == PlayerSheetState.EXPANDED) {
+            playerOverlayMounted = true
+        } else if (playerOverlayMounted) {
+            playerViewModel.awaitPlayerCollapse(threshold = 0.001f, timeoutMillis = 1200L)
+            if (playerViewModel.sheetState.value == PlayerSheetState.COLLAPSED) {
+                playerOverlayMounted = false
+            }
         }
     }
 
@@ -193,13 +209,13 @@ internal fun PixelMusicShell(
         0.dp
     }.coerceAtLeast(12.dp)
     val animatedBottomBarPadding by animateDpAsState(
-        targetValue = systemNavBarInset + 24.dp,
+        targetValue = systemNavBarInset + FloatingNavBarBottomMargin,
         animationSpec = tween(400),
         label = "BottomBarPadding"
     )
     val bottomBarPadding = animatedBottomBarPadding
     val navBarHeight = resolveNavBarSurfaceHeight(NavBarStyle.DEFAULT, systemNavBarInset, navBarCompactMode)
-    val navBarOccupiedHeight = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode) + 24.dp
+    val navBarOccupiedHeight = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode) + FloatingNavBarBottomMargin
     val navBarVisibilityProgressState = animateFloatAsState(
         targetValue = if (shouldHideNavigationBar) 0f else 1f,
         animationSpec = tween(
@@ -209,18 +225,12 @@ internal fun PixelMusicShell(
         label = "NavBarVisibilityProgress"
     )
     val navBarVisibilityProgress by navBarVisibilityProgressState
-    val visibleNavBarOccupiedHeight by remember(navBarOccupiedHeight, navBarVisibilityProgress) {
-        derivedStateOf { navBarOccupiedHeight * navBarVisibilityProgress }
-    }
-    val miniPlayerBottomMargin by remember(systemNavBarInset, visibleNavBarOccupiedHeight) {
-        derivedStateOf {
-            if (visibleNavBarOccupiedHeight > systemNavBarInset) {
-                visibleNavBarOccupiedHeight
-            } else {
-                systemNavBarInset
-            }
-        }
-    }
+    val hiddenNavMiniPlayerMargin = systemNavBarInset + 12.dp
+    val miniPlayerBottomMargin = androidx.compose.ui.unit.lerp(
+        hiddenNavMiniPlayerMargin,
+        navBarOccupiedHeight.coerceAtLeast(systemNavBarInset),
+        navBarVisibilityProgress
+    )
     val shouldRenderNavigationBar by remember(shouldHideNavigationBar, navBarVisibilityProgress) {
         derivedStateOf {
             !shouldHideNavigationBar || navBarVisibilityProgress > 0.01f
@@ -252,6 +262,8 @@ internal fun PixelMusicShell(
                 }
             }
     ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val overlayContainerHeight = maxHeight
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             bottomBar = {
@@ -360,10 +372,8 @@ internal fun PixelMusicShell(
                     val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
                     val totalSheetHeightWhenContentCollapsedPx = if (showPlayerContentInitially && !shouldHideMiniPlayer) miniPlayerH else 0f
 
-                    val bottomMargin = miniPlayerBottomMargin + if (currentRoute == Screen.DailyMixScreen.route) 12.dp else 0.dp
-
                     val spacerPx = with(density) { MiniPlayerBottomSpacer.toPx() }
-                    val bottomMarginPx = with(density) { bottomMargin.toPx() }
+                    val bottomMarginPx = with(density) { miniPlayerBottomMargin.toPx() }
                     val sheetCollapsedTargetY = calculatePlayerSheetCollapsedTargetY(
                         containerHeightPx = screenHeightPx,
                         collapsedContentHeightPx = totalSheetHeightWhenContentCollapsedPx,
@@ -413,10 +423,10 @@ internal fun PixelMusicShell(
                     ShellMiniPlayer(
                         playerViewModel = playerViewModel,
                         visible = !shouldHideMiniPlayer && currentRoute != Screen.Player.route,
-                        onExpand = { navController.navigateSafely(Screen.Player.route) },
+                        onExpand = { playerViewModel.expandPlayerSheet() },
                         modifier = Modifier.align(Alignment.BottomCenter)
                             .padding(start = horizontalPadding.coerceAtLeast(8.dp), end = horizontalPadding.coerceAtLeast(8.dp),
-                                bottom = bottomMargin + MiniPlayerBottomSpacer)
+                                bottom = miniPlayerBottomMargin + MiniPlayerBottomSpacer)
                     )
 
                     val dismissUndoBarSlice by remember {
@@ -457,6 +467,26 @@ internal fun PixelMusicShell(
                     }
                 }
             }
+        if (playerOverlayMounted && currentRoute != Screen.Player.route) {
+            val overlayDensity = LocalDensity.current
+            val overlayCollapsedY = with(overlayDensity) {
+                calculatePlayerSheetCollapsedTargetY(
+                    containerHeightPx = overlayContainerHeight.toPx(),
+                    collapsedContentHeightPx = MiniPlayerHeight.toPx(),
+                    bottomMarginPx = miniPlayerBottomMargin.toPx(),
+                    bottomSpacerPx = MiniPlayerBottomSpacer.toPx()
+                )
+            }
+            UnifiedPlayerSheetV2(
+                playerViewModel = playerViewModel,
+                sheetCollapsedTargetY = overlayCollapsedY,
+                collapsedStateHorizontalPadding = horizontalPadding,
+                containerHeight = overlayContainerHeight,
+                navController = navController,
+                isNavBarHidden = shouldHideNavigationBar
+            )
+        }
+        }
         }
     }
 }

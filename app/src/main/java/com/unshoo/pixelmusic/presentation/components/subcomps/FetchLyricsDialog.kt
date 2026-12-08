@@ -45,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
@@ -76,21 +77,23 @@ fun FetchLyricsDialog(
     if (uiState is LyricsSearchUiState.Success) return
 
     var forcePickResults by rememberSaveable { mutableStateOf(false) }
+    val showOnPlayerBackdrop = embedded && (uiState is LyricsSearchUiState.Idle || uiState is LyricsSearchUiState.Loading)
 
     val body: @Composable () -> Unit = {
         Surface(
             modifier = Modifier
-                .padding(24.dp)
+                .padding(if (embedded) 0.dp else 24.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+            color = if (showOnPlayerBackdrop) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (showOnPlayerBackdrop) Color.White else MaterialTheme.colorScheme.onSurface,
+            tonalElevation = if (embedded) 0.dp else 6.dp
         ) {
             Column(
                 modifier = Modifier.then(
                     if (uiState is LyricsSearchUiState.PickResult) Modifier
                     else Modifier.verticalScroll(rememberScrollState())
-                ).padding(24.dp),
+                ).padding(if (showOnPlayerBackdrop) 4.dp else if (embedded) 16.dp else 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 when (uiState) {
@@ -102,7 +105,8 @@ fun FetchLyricsDialog(
                             onToggleForcePickResults = { forcePickResults = it },
                             onSearch = { onConfirm(forcePickResults) },
                             onImport = onImport,
-                            onCancel = onDismiss
+                            onCancel = onDismiss,
+                            embedded = embedded,
                         )
                     }
                     LyricsSearchUiState.Loading -> {
@@ -123,7 +127,8 @@ fun FetchLyricsDialog(
                             onManualSearch = { title, artist ->
                                 onManualSearch(title, artist)
                             },
-                            onCancel = onDismiss
+                            onCancel = onDismiss,
+                            embedded = embedded,
                         )
                     }
                     is LyricsSearchUiState.Error -> {
@@ -150,13 +155,30 @@ private fun IdleContent(
     onToggleForcePickResults: (Boolean) -> Unit,
     onSearch: () -> Unit,
     onImport: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    embedded: Boolean,
 ) {
-    com.unshoo.pixelmusic.presentation.components.EditorialEmptyState(
-        Icons.Rounded.MusicNote,
-        currentSong?.title ?: stringResource(R.string.lyrics_not_found),
-        listOfNotNull(currentSong?.displayArtist, stringResource(R.string.search_lyrics_online_prompt)).joinToString("\n")
-    )
+    if (embedded) {
+        Text(
+            text = stringResource(R.string.lyrics_not_found),
+            style = MaterialTheme.typography.headlineSmall,
+            color = Color.White,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.search_lyrics_online_prompt),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = .8f),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(20.dp))
+    } else {
+        com.unshoo.pixelmusic.presentation.components.EditorialEmptyState(
+            Icons.Rounded.MusicNote,
+            currentSong?.title ?: stringResource(R.string.lyrics_not_found),
+            listOfNotNull(currentSong?.displayArtist, stringResource(R.string.search_lyrics_online_prompt)).joinToString("\n")
+        )
+    }
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -387,7 +409,8 @@ fun NotFoundContent(
     initialArtist: String?,
     message: String,
     onManualSearch: (String, String?) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    embedded: Boolean = false,
 ) {
     val normalizedArtist = rememberSaveable(initialArtist) {
         initialArtist
@@ -399,22 +422,23 @@ fun NotFoundContent(
     var title by rememberSaveable { mutableStateOf(initialTitle) }
     var artist by rememberSaveable { mutableStateOf(normalizedArtist) }
 
-    Box(
-        modifier = Modifier
-            .size(72.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.SearchOff,
-            contentDescription = null,
-            modifier = Modifier.size(36.dp),
-            tint = MaterialTheme.colorScheme.onSecondaryContainer
-        )
+    if (!embedded) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SearchOff,
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
+        Spacer(Modifier.height(16.dp))
     }
-
-    Spacer(Modifier.height(16.dp))
 
     Text(
         text = stringResource(R.string.lyrics_not_found),
@@ -468,7 +492,7 @@ fun NotFoundContent(
         )
     }
 
-    Spacer(Modifier.height(24.dp))
+    Spacer(Modifier.height(if (embedded) 12.dp else 24.dp))
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),

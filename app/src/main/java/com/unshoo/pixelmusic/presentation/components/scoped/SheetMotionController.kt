@@ -78,6 +78,9 @@ internal class SheetMotionController(
     }
 
     suspend fun syncToExpansion(collapsedY: Float) {
+        // A geometry update must not cancel an active open/close animation through
+        // the shared MutatorMutex. The next explicit motion uses the latest target.
+        if (translationY.isRunning || expansionFraction.isRunning) return
         val adjustedY = collapsedY + (expandedY - collapsedY) * expansionFraction.value
         if (translationY.value == adjustedY && !translationY.isRunning) return
         mutex.mutate {

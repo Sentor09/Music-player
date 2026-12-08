@@ -162,6 +162,17 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
  * Existing rows are copied in their current order and assigned dense positions so even legacy
  * databases with duplicate sort values migrate without dropping a song.
  */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        if (!db.hasColumn("playlists", "description")) {
+            db.execSQL("ALTER TABLE playlists ADD COLUMN description TEXT")
+        }
+        if (!db.hasColumn("playlists", "cover_preset")) {
+            db.execSQL("ALTER TABLE playlists ADD COLUMN cover_preset TEXT")
+        }
+    }
+}
+
 val MIGRATION_5_6 = object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("DROP TABLE IF EXISTS `playlist_songs_v6`")

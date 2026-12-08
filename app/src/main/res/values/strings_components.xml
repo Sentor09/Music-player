@@ -168,4 +168,16 @@
     <string name="hero_manage_queue">Manage queue</string>
     <string name="hero_repeat_one">Repeat one</string>
     <string name="hero_repeat_all">Repeat all</string>
+    <string name="queue_history_title">History</string>
+    <string name="queue_continue_playing">Continue Playing</string>
+    <string name="queue_continue_from_library">From your library</string>
+    <string name="queue_clear">Clear</string>
+    <string name="queue_clear_history">Clear queue history</string>
+    <string name="queue_repeat_one">Repeat one</string>
+    <string name="queue_autoplay">Autoplay</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_audio_output">Audio output</string>
+    <string name="queue_audio_output_unavailable">Audio output settings are unavailable.</string>
+    <string name="queue_return_to_player">Return to player</string>
 </resources>

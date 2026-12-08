@@ -84,6 +84,7 @@ android {
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
         versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
 
+        buildConfigField("boolean", "PLAYER_TRACE_ENABLED", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -118,6 +119,9 @@ android {
         create("benchmark") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "PLAYER_TRACE_ENABLED", "true")
             isDebuggable = false
         }
     }
@@ -205,6 +209,7 @@ dependencies {
     implementation(libs.lifecycleprocess)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
+    "benchmarkImplementation"("androidx.compose.runtime:runtime-tracing:1.11.4")
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
